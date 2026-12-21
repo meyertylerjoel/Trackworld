@@ -7,7 +7,7 @@ Ein 3D-Arcade-Rennspiel im Browser (Three.js), komplett auf Deutsch.
 
 ## Inhalt
 - 10 Welten × 3 Cups × 4 Strecken = 120 Strecken mit verschiedenen Untergründen
-- 15 Fahrzeuge mit Powertokens und Upgrades
+- 21 Fahrzeuge mit Powertokens und Upgrades
 - Wöchentliche Challenges, Racing-Pass, Shop, Packs, Missionen
 - Trophäen-Ranglisten (offline simuliert) und Profile
 
@@ -15,3 +15,7 @@ Ein 3D-Arcade-Rennspiel im Browser (Three.js), komplett auf Deutsch.
 - `index.html` – Startseite
 - `play.html` – das Spiel (eine einzige Datei, läuft offline)
 - `img/` – Screenshots
+
+## Danksagung
+- Monoposto nach einem Formel-Modell von Dil Afroze Ahmad
+- Klotzrakete nach einem Modell von Low Poly Lab

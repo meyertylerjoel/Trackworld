@@ -10,6 +10,7 @@ Ein 3D-Arcade-Rennspiel im Browser (Three.js), komplett auf Deutsch.
 - 21 Fahrzeuge mit Powertokens und Upgrades
 - Wöchentliche Challenges, Racing-Pass, Shop, Packs, Missionen
 - Trophäen-Ranglisten (offline simuliert) und Profile
+- Tutorial mit sieben Fahrlektionen (je eine Mechanik auf eigener Übungsstrecke) und Menü-Rundgang
 
 ## Dateien
 - `index.html` – Startseite

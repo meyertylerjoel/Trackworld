@@ -22,16 +22,14 @@ const itemText = m => {
 export const rulesLine = m => `${speedText(m.speed, m) ? `${speedText(m.speed, m)}. ` : ''}${esc(itemText(m))}. ${m.tracks ? `${m.tracks.length} ausgewählte` : `Alle ${poolOf(m).length}`} Strecken.`;
 
 // ---------- Teilnehmerauswahl ----------
-const lastOpponents = () => S.tournaments.filter(t => t.source === 'manual').at(-1)?.participants.slice(1);
 const randomComs = n => { const hit = new Set(shuffle(comIds(), Math.random).slice(0, n)); return comIds().filter(id => hit.has(id)); };
 const setup = key => {
   const m = selectedMode();
   U.setup ??= {};
   if (U.setup[key]?.modeId !== m.id) {
     const last = S.tournaments.filter(t => t.source === (key === 'sim' ? 'sim' : 'manual')).at(-1);
-    const coms = key === 'sim' ? comIds() : (lastOpponents()?.filter(p => comIds().includes(p)) ?? randomComs(m.participants - 1)).slice(0, m.participants - 1);
     const mods = U.setup[key]?.mods ?? { team: last?.mods?.team ?? RANDOM };
-    U.setup[key] = { modeId: m.id, coms, size: m.participants, races: m.races, count: 12, unit: 'race', tracks: null, mods };
+    U.setup[key] = { modeId: m.id, coms: comIds(), size: m.participants, races: m.races, count: 12, unit: 'race', tracks: null, mods };
   }
   return U.setup[key];
 };
@@ -46,7 +44,7 @@ const modPicker = (key, drivers) => {
 act('set-mod', el => { const { key, kind, id } = el.dataset; setup(key).mods = { ...setup(key).mods, [kind]: kind === 'team' && id !== RANDOM ? Number(id) : id }; render(); });
 
 const comChips = sel => comIds().map(id => `<button type="button" class="chip" aria-pressed="${sel.includes(id)}" data-act="toggle-com" data-id="${id}">${avatar(player(id), 28)}${esc(nameOf(id))}</button>`).join('');
-/** key: 'play' (höchstens max Gegner), 'sim' (beliebig viele) oder 'swap' (Dialog im laufenden Turnier) */
+/** key: 'field' (Gegner des ersten Rennens), 'sim' (beliebig viele) oder 'swap' (Dialog im laufenden Turnier) */
 const comPicker = (key, sel, max) => `<fieldset class="com-picker" data-key="${key}"><legend>${key === 'sim' ? 'Wer fährt mit?' : 'Deine Gegner'} <small>${sel.length} von ${max}</small></legend><div class="picker-tools"><button type="button" class="link" data-act="random-coms">${key === 'sim' ? randomCount() : max} zufällige</button>${key !== 'sim' || sel.length ? '<button type="button" class="link" data-act="no-coms">Alle abwählen</button>' : ''}${key === 'sim' ? '<button type="button" class="link" data-act="all-coms">Alle auswählen</button>' : ''}</div><div class="chips">${comChips(sel)}</div></fieldset>`;
 const randomCount = () => Math.max(2, Math.min(12, setup('sim').size || 12));
 const maxOpponents = m => m.participants - 1;
@@ -55,7 +53,9 @@ const picked = el => {
   const { key } = el.closest('.com-picker').dataset;
   return key === 'swap'
     ? { get: () => U.swap.coms, set: v => { U.swap.coms = v; drawSwap(); }, max: 11 }
-    : { get: () => setup(key).coms, set: v => { setup(key).coms = v; render(); }, random: key === 'sim' ? randomCount() : null, max: key === 'sim' ? comIds().length : maxOpponents(selectedMode()) };
+    : key === 'field'
+      ? { get: () => U.field.coms, set: v => { U.field.coms = v; render(); }, max: maxOpponents(mode(tournament(U.field.id).modeId)) }
+      : { get: () => setup(key).coms, set: v => { setup(key).coms = v; render(); }, random: randomCount(), max: comIds().length };
 };
 act('toggle-com', el => {
   const p = picked(el), sel = p.get(), { id } = el.dataset;
@@ -65,7 +65,6 @@ act('toggle-com', el => {
 act('no-coms', el => picked(el).set([]));
 act('all-coms', el => picked(el).set(comIds()));
 act('random-coms', el => { const p = picked(el); p.set(randomComs(p.random ?? p.max)); });
-act('new-coms', () => { setup('play').coms = randomComs(maxOpponents(selectedMode())); render(); });
 
 export function playPage() {
   const tab = U.tab.play ?? 'turnier';
@@ -78,18 +77,14 @@ function setupPage() {
     const done = racesOf(running.id).length;
     return `<section class="panel lead"><h2>${esc(running.name)} läuft noch</h2><p>${esc(mode(running.modeId).name)}, ${done} von ${running.races} Rennen gefahren. Starte danach ein neues.</p><a class="btn primary" href="#/turnier/${running.id}">Turnier fortsetzen</a></section>`;
   }
-  const m = selectedMode(), s = setup('play'), max = maxOpponents(m);
-  s.coms = s.coms.slice(0, max);
-  return `<section class="panel setup">${modPicker('play', s.coms.length + 1)}
-    <h3>Gegner</h3><div class="faces">${s.coms.map(id => `<span title="${esc(nameOf(id))}">${avatar(player(id), 38)}</span>`).join('') || '<span class="muted">Noch niemand ausgewählt</span>'}</div>
-    <div class="picker-tools"><button class="link" data-act="new-coms">${max} zufällige</button>${fold('coms', 'Selbst auswählen', '')}</div>${U.open?.coms ? comPicker('play', s.coms, max) : ''}
-    <label class="field narrow"><span>Anzahl Rennen</span><input type="number" min="1" max="96" value="${s.races}" data-change="set-races"></label>
-    <button class="btn primary big" data-act="start"${s.coms.length ? '' : ' disabled'}>Turnier starten</button></section>`;
+  return `<section class="panel setup">${modPicker('play', selectedMode().participants)}
+    <label class="field narrow"><span>Anzahl Rennen</span><input type="number" min="1" max="96" value="${setup('play').races}" data-change="set-races"></label>
+    <button class="btn primary big" data-act="start">Turnier starten</button><p class="muted">Die Strecke des ersten Rennens wird gelost. Deine Gegner wählst du, sobald das Spiel sie dir zeigt.</p></section>`;
 }
 act('set-races', el => { setup('play').races = Number(el.value); });
 act('start', async () => {
   const s = setup('play');
-  const t = await store.createTournament({ modeId: s.modeId, coms: s.coms, races: s.races, mods: s.mods });
+  const t = await store.createTournament({ modeId: s.modeId, races: s.races, mods: s.mods });
   U.setup.play = null;
   go(`#/turnier/${t.id}`);
 });
@@ -119,8 +114,8 @@ act('swap-save', async () => {
 function modStrip(t) {
   const { speed, teams } = t.pending;
   if (!speed) return '';
-  const random = t.mods?.team === RANDOM;
-  return `<section class="mods"><div class="mods-top"><p class="mods-title">${speedOf(speed).name}, ${teams ? formatName(teams[0].length, t.participants.length) : 'jeder gegen jeden'}</p>${random ? `<button class="link" data-act="reroll" data-id="${t.id}">Neu auslosen</button>` : ''}${teams ? `<button class="link" data-act="teams" data-id="${t.id}">Teams ändern</button>` : ''}</div>
+  const random = t.mods?.team === RANDOM, open = !fieldKnown(t);
+  return `<section class="mods"><div class="mods-top"><p class="mods-title">${speedOf(speed).name}, ${open && t.mods.team ? (random ? 'Teams werden ausgelost' : `${t.mods.team}er-Teams`) : teams ? formatName(teams[0].length, t.participants.length) : 'jeder gegen jeden'}</p>${random && !open ? `<button class="link" data-act="reroll" data-id="${t.id}">Neu auslosen</button>` : ''}${teams ? `<button class="link" data-act="teams" data-id="${t.id}">Teams ändern</button>` : ''}</div>
     ${teams ? `<ul class="lineup" style="--n:${teams.length === 6 ? 3 : teams.length}">${teams.map((g, i) => `<li style="--team:${TEAMS[i].color}">${teamTag(i)}<span>${g.map(id => (id === ME ? `<b>${esc(nameOf(id))}</b>` : esc(nameOf(id)))).join(', ')}</span></li>`).join('')}</ul>` : ''}
     <p class="muted">Stell im Spiel ${speedOf(speed).name} ein${teams ? ' und fahrt ohne Teamwertung. Die Teampunkte zählt die Liga' : ''}.</p></section>`;
 }
@@ -147,6 +142,9 @@ act('team-swap', async el => {
 act('teams-done', () => { closeDialog(); render(); });
 
 // ---------- Turnierablauf ----------
+/** Vor dem ersten Rennen stehen die Gegner noch nicht fest. */
+const fieldKnown = t => t.participants.length > 1;
+
 export function tournamentPage(id) {
   const t = tournament(id);
   if (!t) return empty('Turnier nicht gefunden', 'Es wurde gelöscht oder gehört zu einer anderen Sicherung.', '<a class="btn" href="#/verlauf">Zum Rennverlauf</a>');
@@ -157,11 +155,11 @@ export function tournamentPage(id) {
   const no = races.length + 1;
   const { votes, drawn } = t.pending;
   const voted = votes.some(v => v.p === ME);
-  const stage = !voted ? voteStage(t, no) : drawn === null || U.spinning ? boardStage(t, no) : entryStage(t, no);
+  const stage = !fieldKnown(t) ? fieldStage(t) : t.pending.trackId ? entryStage(t, no) : !voted ? voteStage(t, no) : drawn === null || U.spinning ? boardStage(t, no) : entryStage(t, no);
   return header(t, races, `Rennen ${no} von ${t.races}`) + `<div class="cols${races.length ? ' wide-left' : ''}"><div>${modStrip(t)}${stage}</div>${aside(t, races)}</div>`;
 }
 
-const header = (t, races, title) => `<header class="page-head race-head"><div><h1>${esc(title)}</h1><p>${esc(t.name)}, ${esc(mode(t.modeId).name)}. ${rulesLine(mode(t.modeId))}</p></div><div class="page-tools"><button class="btn" data-act="swap" data-id="${t.id}">Gegner ändern</button><button class="btn" data-act="stop" data-id="${t.id}">Turnier beenden</button></div></header>
+const header = (t, races, title) => `<header class="page-head race-head"><div><h1>${esc(title)}</h1><p>${esc(t.name)}, ${esc(mode(t.modeId).name)}. ${rulesLine(mode(t.modeId))}</p></div><div class="page-tools">${fieldKnown(t) ? `<button class="btn" data-act="swap" data-id="${t.id}">Gegner ändern</button>` : ''}<button class="btn" data-act="stop" data-id="${t.id}">Turnier beenden</button></div></header>
   <ol class="pips" aria-label="Meine Platzierungen">${Array.from({ length: t.races }, (_, i) => { const p = races[i]?.results.find(r => r.p === ME)?.pos; return `<li class="${p ? 'done' : i === races.length ? 'now' : ''}"${p ? ` title="Rennen ${i + 1}: Platz ${p}"` : ''}>${p ?? ''}</li>`; }).join('')}</ol>`;
 
 /** Bleiben die Teams das ganze Turnier zusammen, gibt es eine Teamwertung über alle Rennen. */
@@ -223,13 +221,26 @@ async function spin(tickets, target) {
   await wait(reducedMotion() ? 600 : 1300);
 }
 
+/** Erstes Rennen: Die Strecke ist gelost, die Gegner werden aus dem Spiel übernommen. */
+function fieldStage(t) {
+  if (U.field?.id !== t.id) U.field = { id: t.id, coms: [] };
+  const { coms } = U.field, max = maxOpponents(mode(t.modeId));
+  return `${chosen(t, 1)}<section class="panel"><h2>Gegen wen fährst du?</h2><p class="muted">Starte das Rennen auf der Switch und tippe die COMs an, die mitfahren.</p>${comPicker('field', coms, max)}
+    <div class="actions"><button class="btn primary big" data-act="field-save" data-id="${t.id}"${coms.length ? '' : ' disabled'}>${coms.length ? `Mit ${coms.length === 1 ? 'diesem Gegner' : `diesen ${coms.length} Gegnern`} fahren` : 'Wähle deine Gegner'}</button></div></section>`;
+}
+act('field-save', async el => { await store.setField(el.dataset.id, U.field.coms); U.field = null; render(); scrollTo(0, 0); });
+
+function chosen(t, no) {
+  const v = t.pending.trackId ? null : t.pending.votes[t.pending.drawn], id = v?.trackId ?? t.pending.trackId;
+  const c = cupOf(id), tr = track(id);
+  return `<section class="chosen" style="--cup:${c.color}"><div><p>Rennen ${no} fahrt ihr auf</p><h2>${tr.origin ? `<small>${tr.origin}</small> ` : ''}${esc(tr.name)}</h2><p>${esc(c.name)}, ${v ? `vorgeschlagen von ${esc(v.p === ME ? 'dir' : nameOf(v.p))}` : 'zufällig ausgelost'}</p></div></section>`;
+}
+
 // ---------- Ergebniseingabe ----------
 function entryStage(t, no) {
-  const v = t.pending.votes[t.pending.drawn];
-  const c = cupOf(v.trackId), tr = track(v.trackId);
-  return `<section class="chosen" style="--cup:${c.color}"><div><p>Rennen ${no} fahrt ihr auf</p><h2>${tr.origin ? `<small>${tr.origin}</small> ` : ''}${esc(tr.name)}</h2><p>${esc(c.name)}, vorgeschlagen von ${esc(v.p === ME ? 'dir' : nameOf(v.p))}</p></div></section>
+  return `${chosen(t, no)}
     <section class="panel"><h2>Ergebnis eintragen</h2>${entry(t.id, t.participants, t.aliases, null, t.pending.teams)}<div class="actions"><button class="btn primary big" data-act="submit" data-id="${t.id}"${ready(t.id) ? '' : ' disabled'}>Ergebnis speichern</button></div>
-    <details><summary>Alle Stimmen dieses Rennens</summary>${voteBoard(t.pending.votes, t.pending.drawn)}</details></section>`;
+    ${t.pending.trackId ? '' : `<details><summary>Alle Stimmen dieses Rennens</summary>${voteBoard(t.pending.votes, t.pending.drawn)}</details>`}</section>`;
 }
 
 /** Zielreihenfolge: antippen, ziehen oder Platz wählen. Doppelte Plätze sind dadurch unmöglich. */

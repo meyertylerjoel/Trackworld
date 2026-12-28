@@ -8,7 +8,7 @@ import { modsError, RANDOM, rollMods, rollTeams, SPEEDS, speedOf, teamsError, te
 import { League, raceError } from './core/league.js';
 import { assignPreferences, comVote, drawVote, FAVORITES, openPool } from './core/voting.js';
 import { itemLuck, simulateRace } from './core/simulate.js';
-import { dealer, secureRng } from './core/random.js';
+import { dealer, secureRng, shuffle } from './core/random.js';
 
 const rng = secureRng();
 const channel = 'BroadcastChannel' in globalThis ? new BroadcastChannel('kart-liga') : null;
@@ -182,26 +182,37 @@ export async function endSeason(id) {
 
 // ---------- Turnier ----------
 
-export async function createTournament({ modeId, coms, races, mods }) {
+/** Die Gegner zeigt das Spiel erst im ersten Rennen. Dessen Strecke wird deshalb ohne Abstimmung gelost, das Feld folgt mit `setField`. */
+export async function createTournament({ modeId, races, mods }) {
   if (activeTournament()) fail('Es läuft bereits ein Turnier. Beende es zuerst.');
   const m = mode(modeId);
-  if (!coms.length) fail('Wähle mindestens einen COM aus.');
-  if (coms.length + 1 > 12) fail('Höchstens 12 Teilnehmer sind möglich.');
   if (!(Number.isInteger(races) && races >= 1 && races <= 96)) fail('Ein Turnier hat 1 bis 96 Rennen.');
-  const wrong = modsError(mods, coms.length + 1);
+  const wrong = modsError(mods, m.participants);
   if (wrong) fail(wrong);
   const ops = [];
   const s = seasonAt(Date.now(), seasonCounts(), ops);
   const no = S.tournaments.reduce((n, t) => Math.max(n, t.no), 0) + 1;
   const t = {
-    id: uid(), no, name: `Turnier ${no}`, modeId, seasonId: s?.id ?? null, participants: [ME, ...coms], races, mods, points: [...m.points],
+    id: uid(), no, name: `Turnier ${no}`, modeId, seasonId: s?.id ?? null, participants: [ME], races, mods, points: [...m.points],
     tracks: poolOf(m), status: 'active', source: 'manual', pending: null, createdAt: Date.now(), finishedAt: null,
   };
-  t.pending = { votes: comVotes(t, coms, S.league, []), drawn: null, speed: m.speed, ...rollMods(mods, t.participants, rng) };
+  t.pending = { trackId: shuffle(t.tracks, rng)[0], votes: [], drawn: null, speed: m.speed, teams: null };
   ops.push(['tournaments', 'add', t]);
   await save(ops);
   S.tournaments.push(t);
   return t;
+}
+
+/** Trägt die Gegner des ersten Rennens ein und lost die Teams. */
+export async function setField(id, coms) {
+  const t = tournament(id);
+  if (t.status !== 'active' || t.participants.length > 1) fail('Die Gegner stehen schon fest.');
+  const max = mode(t.modeId).participants - 1;
+  if (!coms.length || coms.length > max) fail(`Wähle 1 bis ${max} COMs aus.`);
+  const participants = [ME, ...coms];
+  const wrong = modsError(t.mods, participants.length);
+  if (wrong) fail(wrong);
+  return putTournament({ ...t, participants, pending: { ...t.pending, ...rollMods(t.mods, participants, rng) } });
 }
 
 function comVotes(t, coms, league, played) {
@@ -250,7 +261,7 @@ export async function setOpponents(id, coms) {
   if (t.pending.drawn !== null) {
     if (added.length !== removed.length) fail(`Die Strecke ist schon ausgelost. Wähle wieder genau ${now.length} COMs.`);
     votes = votes.map(v => (removed.includes(v.p) ? { ...v, p: added[removed.indexOf(v.p)] } : v));
-  } else {
+  } else if (!t.pending.trackId) {
     votes = [...votes.filter(v => coms.includes(v.p)), ...comVotes(t, added, S.league, racesOf(id).map(r => r.trackId)), ...votes.filter(v => v.p === ME)];
   }
   const participants = [ME, ...coms];
@@ -279,13 +290,13 @@ export async function setTeams(id, teams) {
 
 export async function submitResult(tournamentId, order) {
   const t = tournament(tournamentId);
-  if (t.status !== 'active' || !t.pending || t.pending.drawn === null) fail('Für dieses Rennen ist noch keine Strecke ausgelost.');
+  if (t.status !== 'active' || !t.pending || t.participants.length < 2 || (t.pending.drawn === null && !t.pending.trackId)) fail('Für dieses Rennen ist noch keine Strecke ausgelost.');
   if (order.length !== t.participants.length || t.participants.some(p => !order.includes(p))) fail('Es fehlen noch Platzierungen.');
   const done = racesOf(t.id);
   const no = Math.max(0, ...done.map(r => r.no)) + 1;
   const r = {
     id: uid(), seq: nextSeq(), ts: Date.now(), modeId: t.modeId, seasonId: t.seasonId, tournamentId: t.id, no, slot: `${t.id}:${no}`,
-    trackId: t.pending.votes[t.pending.drawn].trackId, source: 'manual', votes: t.pending.votes, drawn: t.pending.drawn, results: table(order, t.points),
+    trackId: t.pending.trackId ?? t.pending.votes[t.pending.drawn].trackId, source: 'manual', votes: t.pending.votes, drawn: t.pending.drawn, results: table(order, t.points),
     speed: t.pending.speed ?? null, teams: t.pending.teams ?? null,
   };
   assertRace(r);

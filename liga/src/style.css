@@ -168,7 +168,7 @@ summary{cursor:pointer;font-weight:600}.explain p{color:var(--muted);max-width:7
 .duel-bar{display:flex;gap:2px;height:10px;border-radius:5px;overflow:hidden}.duel-table td{width:32%}.duel-table th{text-align:center;white-space:normal;border-top:1px solid #2a4250}
 
 .setup{gap:16px}.setup h3{margin-top:6px}.mod-picker{display:flex;flex-direction:column;gap:12px}.setup .chip:not(:has(.avatar)){padding-inline:16px}.chip:disabled{opacity:.4;cursor:not-allowed}
-.faces,.team-faces{display:flex;flex-wrap:wrap;gap:6px}.own-count{display:flex;align-items:center;gap:8px;color:var(--muted);font-weight:600}.own-count input{width:96px}
+.team-faces{display:flex;flex-wrap:wrap;gap:6px}.own-count{display:flex;align-items:center;gap:8px;color:var(--muted);font-weight:600}.own-count input{width:96px}
 .fold{display:inline-flex;align-items:center;gap:8px}.fold::before{content:"";width:7px;height:7px;border:solid;border-width:0 2px 2px 0;transform:rotate(-45deg);transition:transform .15s}.fold[aria-expanded=true]::before{transform:rotate(45deg)}.fold+*{margin-top:8px}.picker-tools{align-items:center;margin-bottom:0}.com-picker .picker-tools{margin-bottom:10px}
 .team-tag{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:var(--muted);line-height:1.2}.team-tag i{width:9px;height:9px;border-radius:2px;flex:none}
 .mods{background:var(--lane);border-radius:var(--r);padding:16px 20px;display:flex;flex-direction:column;gap:12px}.mods-top{display:flex;flex-wrap:wrap;gap:4px 18px;align-items:baseline}.mods-title{font:800 italic 30px/1.1 var(--cond);margin-right:auto}

@@ -81,7 +81,7 @@ function keepAcrossUpdates() {
   const { hash, ...ui } = hot?.data ?? {};
   Object.assign(U, ui);
   if (hash && !location.hash) location.hash = hash;
-  hot?.snapshot?.(() => JSON.parse(JSON.stringify({ hash: location.hash, entry: U.entry, setup: U.setup, draft: U.draft, ranks: U.ranks, tab: U.tab })));
+  hot?.snapshot?.(() => JSON.parse(JSON.stringify({ hash: location.hash, entry: U.entry, setup: U.setup, field: U.field, draft: U.draft, ranks: U.ranks, tab: U.tab })));
 }
 
 async function start() {

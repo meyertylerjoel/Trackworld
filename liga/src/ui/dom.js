@@ -1,5 +1,5 @@
 // Kleine Rendering-Schicht: Seiten liefern HTML-Strings, Ereignisse laufen über data-act/data-change.
-import { UserError } from '../store.js';
+import { inArtifact, UserError } from '../store.js';
 
 export const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 export const $ = (sel, root = document) => root.querySelector(sel);
@@ -108,7 +108,15 @@ export function confirmDialog(title, text, label, danger = true) {
   });
 }
 
-export function download(name, content, type) {
+export async function download(name, content, type) {
+  if (inArtifact) {
+    const downloads = await window.claude.use('downloads');
+    if (!downloads) throw new UserError('Dateien lassen sich hier nicht speichern. Öffne die Liga auf claude.ai im Browser.');
+    await downloads.save({ filename: name, data: new Blob([content], { type }) }).catch(e => {
+      if (e.code !== 'declined') throw new UserError('Die Datei konnte nicht gespeichert werden. Versuche es in einem Browser am Computer.');
+    });
+    return;
+  }
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([content], { type }));
   a.download = name;
@@ -120,7 +128,7 @@ export const csv = (name, rows) => {
     const s = typeof v === 'number' ? String(Math.round(v * 100) / 100).replace('.', ',') : String(v ?? '');
     return /[";\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
   };
-  download(`${name}.csv`, `\ufeff${rows.map(r => r.map(cell).join(';')).join('\r\n')}`, 'text/csv;charset=utf-8');
+  return download(`${name}.csv`, `\ufeff${rows.map(r => r.map(cell).join(';')).join('\r\n')}`, 'text/csv;charset=utf-8');
 };
 
 export const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;

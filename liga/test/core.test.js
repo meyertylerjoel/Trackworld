@@ -5,7 +5,7 @@ import { DEFAULT_MODES, DEFAULT_SETTINGS, ME, MMR_RULES, POINTS, RANKS } from '.
 import { newRating, rateRace } from '../src/core/mmr.js';
 import { moveRank, rankSteps, stepIndex } from '../src/core/ranks.js';
 import { League, raceError } from '../src/core/league.js';
-import { modsError, rollMods, RANDOM, SPEEDS } from '../src/core/mods.js';
+import { modsError, rollMods, RANDOM } from '../src/core/mods.js';
 import { THEMES } from '../src/data/themes.js';
 import { MY_CHARACTER } from '../src/data/defaults.js';
 import { assignPreferences, comVote, drawVote, openPool, tally } from '../src/core/voting.js';
@@ -247,11 +247,28 @@ test('Teams: Wertung, Gleichstand und Prüfung', () => {
 
 test('Modifikationen: Zufall trifft alles, feste Teams bleiben zusammen', () => {
   const rng = seededRng(3), seen = new Set();
-  for (let i = 0; i < 400; i++) { const m = rollMods({ speed: RANDOM, team: RANDOM }, ids, rng); seen.add(m.speed); seen.add(m.teams?.length ?? 0); }
-  assert.equal(seen.size, SPEEDS.length + 5);
-  const first = rollMods({ speed: '200', team: 3 }, ids, rng);
-  assert.equal(rollMods({ speed: '200', team: 3 }, ids, rng, first.teams).teams, first.teams);
-  assert.ok(modsError({ speed: '150', team: 6 }, 10));
-  assert.equal(modsError({ speed: '150', team: 6 }, 12), null);
-  for (let i = 0; i < 50; i++) assert.equal(rollMods({ speed: '50', team: RANDOM }, ids.slice(0, 7), rng).teams, null);
+  for (let i = 0; i < 400; i++) { const m = rollMods({ team: RANDOM }, ids, rng); seen.add(m.teams?.length ?? 0); }
+  assert.equal(seen.size, 5);
+  const first = rollMods({ team: 3 }, ids, rng);
+  assert.equal(rollMods({ team: 3 }, ids, rng, first.teams).teams, first.teams);
+  assert.ok(modsError({ team: 6 }, 10));
+  assert.equal(modsError({ team: 6 }, 12), null);
+  for (let i = 0; i < 50; i++) assert.equal(rollMods({ team: RANDOM }, ids.slice(0, 7), rng).teams, null);
+});
+
+test('Übernahme: Geschwindigkeiten bekommen eigene Modi, kein Rennen geht verloren', async () => {
+  const { modeOps } = await import('../src/core/migrate.js');
+  const old = ['standard', 'ohne-chaos', 'nur-muenzen', 'nur-pilze'].map((id, order) => ({ id, order, name: id === 'standard' ? 'Standard' : id, builtin: true, tracks: null }));
+  const races = [null, '50', '100', '150', '200', 'spiegel'].map((speed, i) => ({ id: `r${i}`, modeId: 'standard', speed }));
+  races.push({ id: 'r6', modeId: 'ohne-chaos', speed: '200' });
+  const tournaments = [{ id: 'a', modeId: 'standard', status: 'active', mods: { speed: '50', team: 3 }, pending: { speed: '50', teams: null } }, { id: 'b', modeId: 'standard', status: 'done', mods: { speed: '200', team: 0 } }];
+  const data = { modes: old, races, tournaments };
+  const db = Object.fromEntries(Object.entries(data).map(([k, v]) => [k, new Map(v.map(x => [x.id, x]))]));
+  for (const [s, op, v] of modeOps(data, DEFAULT_MODES)) op === 'put' ? db[s].set(v.id, v) : db[s].delete(v);
+  assert.deepEqual([...db.races.values()].map(r => r.modeId), ['standard', 'langsam', 'langsam', 'standard', '200', 'spiegel', 'ohne-chaos']);
+  assert.ok([...db.races.values(), ...db.tournaments.values()].every(x => db.modes.has(x.modeId)));
+  assert.equal(db.modes.get('standard').name, '150 ccm');
+  assert.ok(db.modes.get('langsam').archived && db.modes.get('ohne-chaos').archived && !db.modes.has('nur-muenzen'));
+  assert.deepEqual([db.tournaments.get('a').pending.speed, db.tournaments.get('a').mods, db.tournaments.get('b').modeId], ['150', { team: 3 }, '200']);
+  assert.deepEqual(modeOps({ modes: [...db.modes.values()], races: [], tournaments: [] }, DEFAULT_MODES), []);
 });

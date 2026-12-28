@@ -1,4 +1,4 @@
-import { closeDueSeason, init } from './store.js';
+import { closeDueSeason, inArtifact, init } from './store.js';
 import { $, $$, act, clearMounts, esc, num, reducedMotion, runMounts } from './ui/dom.js';
 import { U, render, selectMode, setRender } from './ui/state.js';
 import { dashboard, profile, rankings, seasonPage, seasonsPage } from './ui/league.js';
@@ -75,18 +75,29 @@ function countUp(root) {
   requestAnimationFrame(frame);
 }
 
+/** Eine neue Version lädt das offene Artefakt neu. Angefangene Eingaben überstehen das. */
+function keepAcrossUpdates() {
+  const hot = window.claude?.hot;
+  const { hash, ...ui } = hot?.data ?? {};
+  Object.assign(U, ui);
+  if (hash && !location.hash) location.hash = hash;
+  hot?.snapshot?.(() => JSON.parse(JSON.stringify({ hash: location.hash, entry: U.entry, setup: U.setup, draft: U.draft, ranks: U.ranks, tab: U.tab })));
+}
+
 async function start() {
+  const slow = inArtifact && setTimeout(() => { const p = $('.boot'); if (p) p.textContent = 'Dein Claude-Konto antwortet noch nicht. Die Liga lädt weiter …'; }, 10000);
   try {
     await init(render);
     await closeDueSeason();
+    keepAcrossUpdates();
     $('#app').innerHTML = shell();
     setRender(draw);
     addEventListener('hashchange', draw);
     draw();
-    navigator.storage?.persist?.(); // bittet den Browser, die Daten nicht automatisch zu löschen
+    if (!inArtifact) navigator.storage?.persist?.(); // bittet den Browser, die Daten nicht automatisch zu löschen
   } catch (e) {
     console.error(e);
-    $('#app').innerHTML = `<div class="empty"><h3>Die Liga konnte nicht geladen werden</h3><p>${esc(e.message)}</p><p>Im privaten Modus oder bei blockiertem Speicher kann der Browser keine Daten sichern.</p></div>`;
-  }
+    $('#app').innerHTML = `<div class="empty"><h3>Die Liga konnte nicht geladen werden</h3><p>${esc(e.message)}</p>${inArtifact ? '' : '<p>Im privaten Modus oder bei blockiertem Speicher kann der Browser keine Daten sichern.</p>'}</div>`;
+  } finally { clearTimeout(slow); }
 }
 start();

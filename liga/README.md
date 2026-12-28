@@ -44,10 +44,19 @@ Eindeutige Indizes auf laufende Nummer und Turnierplatz verhindern doppelte Renn
 
 ## Geschwindigkeit und Teams
 
-Beides sind Modifikationen je Rennen (`src/core/mods.js`), keine eigenen Spielmodi: Die MMR bleibt eine Rangliste pro Modus.
-Jede Modifikation ist fest gewählt oder wird vor jedem Rennen ausgelost. Fest gewählte Teams bleiben ein Turnier lang
-zusammen und haben eine eigene Gesamtwertung nach Punkten. In Teamrennen vergleicht die MMR nur mit Gegnern, nicht mit
-Teamkollegen. Rennen aus älteren Versionen haben keine Modifikation. In der Simulation streuen schnelle Klassen stärker.
+150 ccm, 200 ccm und Spiegel sind eigene Spielmodi mit eigener Rangliste. Eigene Modi legen ihre Geschwindigkeit selbst fest.
+Ältere Ligen, in denen die Geschwindigkeit je Rennen gelost wurde, sortiert `src/core/migrate.js` beim Laden um.
+Rennen mit 50 oder 100 ccm bleiben in einem archivierten Modus erhalten.
+
+Teams sind eine Modifikation je Rennen (`src/core/mods.js`), fest gewählt oder vor jedem Rennen ausgelost. Fest gewählte
+Teams bleiben ein Turnier lang zusammen und haben eine eigene Gesamtwertung nach Punkten. In Teamrennen vergleicht die
+MMR nur mit Gegnern, nicht mit Teamkollegen.
+
+## Speicherung
+
+Als Datei oder auf GitHub Pages liegt die Liga in der IndexedDB des Browsers. Im Claude-Artefakt übernimmt `src/cloud.js`:
+Der Spielstand liegt dann im Claude-Konto der Person unter `data/users/<id>/`, auf jedem Gerät gleich. Das Artefakt
+muss dafür `db`, `user` und `downloads` deklarieren.
 
 ## Simulation
 

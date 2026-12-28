@@ -32,13 +32,12 @@ export const DEFAULT_SETTINGS = {
 };
 
 const all = GAMES.mk8dx.items.map(i => i.id);
-const without = list => all.filter(id => !list.includes(id));
 export const DEFAULT_MODES = [
-  ['standard', 'Standard', 'Alle normalen Items, gesamter Streckenpool.', all],
-  ['ohne-chaos', 'Ohne bestimmte Items', 'Stachi-Panzer, Blitz, Kugelwilli und Goldener Turbo-Pilz sind ausgeschlossen.', without(['stachi', 'blitz', 'kugel', 'goldpilz'])],
-  ['nur-pilze', 'Nur Pilze', 'Ausschließlich Turbo-Pilze.', ['pilz', 'pilz3', 'goldpilz']],
-  ['nur-muenzen', 'Nur Münzen', 'Münzen sind die einzigen Items.', ['muenze']],
-  ['ohne-items', 'Ohne Items', 'Nur Fahrkönnen, keine Items.', []],
-].map(([id, name, desc, items], i) => ({
-  id, name, desc, items, order: i, builtin: true, gameId: 'mk8dx', races: 12, participants: 12, tracks: null, points: [...POINTS], mmr: null,
+  ['standard', '150 ccm', '150', 'Der klassische Wettbewerb mit allen Items.', all],
+  ['200', '200 ccm', '200', 'Die schnellste Klasse mit allen Items.', all],
+  ['spiegel', 'Spiegel', 'spiegel', 'Gespiegelte Strecken mit allen Items.', all],
+  ['nur-pilze', 'Nur Pilze', '150', 'Ausschließlich Turbo-Pilze, 150 ccm.', ['pilz', 'pilz3', 'goldpilz']],
+  ['ohne-items', 'Ohne Items', '150', 'Nur Fahrkönnen, 150 ccm.', []],
+].map(([id, name, speed, desc, items], i) => ({
+  id, name, speed, desc, items, order: i, builtin: true, gameId: 'mk8dx', races: 12, participants: 12, tracks: null, points: [...POINTS], mmr: null,
 }));

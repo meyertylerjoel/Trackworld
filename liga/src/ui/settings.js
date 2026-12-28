@@ -1,6 +1,7 @@
 import * as store from '../store.js';
 import { S, mode } from '../store.js';
 import { DEFAULT_SETTINGS } from '../data/defaults.js';
+import { SPEEDS } from '../core/mods.js';
 import { gameOf, GAMES } from '../data/games.js';
 import { $$, act, confirmDialog, download, esc, num, toast } from './dom.js';
 import { U, go, render } from './state.js';
@@ -31,7 +32,7 @@ function rules() {
 }
 
 function modes() {
-  const card = m => `<section class="panel"><div class="split"><h2>${esc(m.name)}</h2><div>${m.archived ? `<button class="btn" data-act="mode-restore" data-id="${m.id}">Wiederherstellen</button>` : `<a class="btn" href="#/modus/${m.id}">Bearbeiten</a>`}</div></div><p class="muted">${rulesLine(m)}</p></section>`;
+  const card = m => `<section class="panel"><div class="split"><h2>${esc(m.name)}</h2><div>${m.archived ? (SPEEDS.every(s => s.id !== m.speed) ? '' : `<button class="btn" data-act="mode-restore" data-id="${m.id}">Wiederherstellen</button>`) : `<a class="btn" href="#/modus/${m.id}">Bearbeiten</a>`}</div></div><p class="muted">${rulesLine(m)}</p></section>`;
   const old = S.modes.filter(m => m.archived);
   return `<div class="actions top"><a class="btn primary" href="#/modus/neu">Eigenen Modus erstellen</a></div><div class="cols even">${store.activeModes().map(card).join('')}</div>${old.length ? `<h2>Archivierte Modi</h2><div class="cols even">${old.map(card).join('')}</div>` : ''}`;
 }
@@ -41,7 +42,7 @@ export function modePage(id) {
   if (id === 'neu') { if (!U.draft || !U.draft.isNew) U.draft = { ...store.newMode(), isNew: true }; } else if (!U.draft || U.draft.id !== id) { if (!mode(id)) return empty('Spielmodus nicht gefunden', 'Er wurde gelöscht.', '<a class="btn" href="#/einstellungen">Zu den Einstellungen</a>'); U.draft = structuredClone(mode(id)); }
   const m = U.draft, g = gameOf(m);
   return `${head(m.isNew ? 'Neuer Spielmodus' : m.name)}<form data-submit="mode-save" class="mode-form">
-  <section class="panel"><div class="form-grid"><label class="field"><span>Name</span><input name="name" maxlength="40" required value="${esc(m.name)}"></label><label class="field"><span>Beschreibung</span><input name="desc" maxlength="140" value="${esc(m.desc)}"></label><label class="field"><span>Rennen pro Turnier</span><input type="number" name="races" min="1" max="96" value="${m.races}" required></label><label class="field"><span>Höchstzahl Teilnehmer</span><input type="number" name="participants" min="2" max="12" value="${m.participants}" required></label>${Object.keys(GAMES).length > 1 ? `<label class="field"><span>Spiel</span><select name="gameId">${Object.values(GAMES).map(x => option(x.id, x.name, m.gameId)).join('')}</select></label>` : ''}</div></section>
+  <section class="panel"><div class="form-grid"><label class="field"><span>Name</span><input name="name" maxlength="40" required value="${esc(m.name)}"></label><label class="field"><span>Beschreibung</span><input name="desc" maxlength="140" value="${esc(m.desc)}"></label><label class="field"><span>Geschwindigkeit</span><select name="speed">${SPEEDS.map(x => option(x.id, x.name, m.speed)).join('')}</select></label><label class="field"><span>Rennen pro Turnier</span><input type="number" name="races" min="1" max="96" value="${m.races}" required></label><label class="field"><span>Höchstzahl Teilnehmer</span><input type="number" name="participants" min="2" max="12" value="${m.participants}" required></label>${Object.keys(GAMES).length > 1 ? `<label class="field"><span>Spiel</span><select name="gameId">${Object.values(GAMES).map(x => option(x.id, x.name, m.gameId)).join('')}</select></label>` : ''}</div></section>
   <section class="panel"><div class="split"><h2>Erlaubte Items</h2><div class="row"><button type="button" class="link" data-act="items-all">Alle</button><button type="button" class="link" data-act="items-none">Keine</button></div></div><p class="muted">Nicht angehakte Items sind verboten. Stelle im Spiel unter „Items“ dieselbe Auswahl ein.</p><div class="checks">${g.items.map(i => `<label class="check"><input type="checkbox" name="item" value="${i.id}"${m.items.includes(i.id) ? ' checked' : ''}>${esc(i.name)}</label>`).join('')}</div></section>
   <section class="panel"><h2>Streckenpool</h2><button type="button" class="btn" data-act="mode-tracks">${m.tracks ? `${m.tracks.length} von ${g.tracks.length} Strecken` : `Alle ${g.tracks.length} Strecken`}</button></section>
   <section class="panel"><h2>Turnierpunkte</h2>${pointFields(m.points)}</section>
@@ -60,7 +61,7 @@ act('mode-cancel', () => { U.draft = null; go('#/einstellungen'); });
 act('mode-save', async f => {
   const e = f.elements;
   const { isNew, ...m } = U.draft;
-  await store.saveMode({ ...m, name: e.name.value.trim(), desc: e.desc.value.trim(), races: Math.floor(Number(e.races.value)), participants: Math.floor(Number(e.participants.value)), items: $$('[name=item]:checked', f).map(b => b.value), points: readPoints(f), mmr: e.own.checked ? readMmr(f) : null, gameId: e.gameId?.value ?? m.gameId });
+  await store.saveMode({ ...m, name: e.name.value.trim(), desc: e.desc.value.trim(), races: Math.floor(Number(e.races.value)), participants: Math.floor(Number(e.participants.value)), items: $$('[name=item]:checked', f).map(b => b.value), points: readPoints(f), speed: e.speed.value, mmr: e.own.checked ? readMmr(f) : null, gameId: e.gameId?.value ?? m.gameId });
   U.draft = null;
   U.setup = null;
   toast('Spielmodus gespeichert.');
@@ -122,7 +123,7 @@ act('sim-save', async f => {
   render();
 });
 
-const dataTab = () => `<section class="panel"><h2>Sicherung</h2><p>Alle Daten liegen in diesem Browser auf diesem Gerät: ${num(S.races.length)} Rennen, ${num(S.tournaments.length)} Turniere. Sichere sie regelmäßig und nutze die Datei, um auf ein anderes Gerät umzuziehen.</p><div class="actions"><button class="btn primary" data-act="backup">Sicherung herunterladen</button><label class="btn">Sicherung einspielen<input type="file" accept="application/json,.json" data-change="restore" hidden></label></div></section>
+const dataTab = () => `<section class="panel"><h2>Sicherung</h2><p>${store.inArtifact ? 'Dein Spielstand liegt in deinem Claude-Konto und ist auf jedem Gerät gleich' : 'Alle Daten liegen in diesem Browser auf diesem Gerät'}: ${num(S.races.length)} Rennen, ${num(S.tournaments.length)} Turniere. ${store.inArtifact ? 'Eine Liga aus der Datei-Version übernimmst du, indem du dort eine Sicherung herunterlädst und sie hier einspielst.' : 'Sichere sie regelmäßig und nutze die Datei, um auf ein anderes Gerät umzuziehen.'}</p><div class="actions"><button class="btn primary" data-act="backup">Sicherung herunterladen</button><label class="btn">Sicherung einspielen<input type="file" accept="application/json,.json" data-change="restore" hidden></label></div></section>
 <section class="panel"><h2>Liga zurücksetzen</h2><p>Löscht alle Rennen, Turniere, Saisons und Einstellungen. Die COMs bekommen neue Lieblingsstrecken.</p><button class="btn danger" data-act="reset">Alles löschen und neu beginnen</button></section>`;
 act('backup', () => download(`kart-liga-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(store.backup()), 'application/json'));
 act('restore', async el => {
@@ -131,7 +132,7 @@ act('restore', async el => {
   if (!file) return;
   let data;
   try { data = JSON.parse(await file.text()); } catch { toast('Die Datei ist keine gültige Sicherung.', true); return; }
-  if (!(await confirmDialog('Sicherung einspielen?', 'Der jetzige Stand auf diesem Gerät wird vollständig ersetzt.', 'Ersetzen'))) return;
+  if (!(await confirmDialog('Sicherung einspielen?', 'Der jetzige Spielstand wird vollständig ersetzt.', 'Ersetzen'))) return;
   await store.restore(data);
   toast('Sicherung eingespielt.');
   render();

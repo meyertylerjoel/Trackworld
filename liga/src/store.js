@@ -3,7 +3,8 @@ import * as db from './db.js';
 import { GAMES, gameOf, poolOf } from './data/games.js';
 import { DEFAULT_MODES, DEFAULT_SETTINGS, ME, MY_CHARACTER } from './data/defaults.js';
 import { THEMES } from './data/themes.js';
-import { modsError, RANDOM, rollMods, rollTeams, speedOf, teamsError, teamsFit } from './core/mods.js';
+import { modeOps } from './core/migrate.js';
+import { modsError, RANDOM, rollMods, rollTeams, SPEEDS, speedOf, teamsError, teamsFit } from './core/mods.js';
 import { League, raceError } from './core/league.js';
 import { assignPreferences, comVote, drawVote, FAVORITES, openPool } from './core/voting.js';
 import { itemLuck, simulateRace } from './core/simulate.js';
@@ -12,6 +13,7 @@ import { dealer, secureRng } from './core/random.js';
 const rng = secureRng();
 const channel = 'BroadcastChannel' in globalThis ? new BroadcastChannel('kart-liga') : null;
 const FORMAT = 'kart-liga-v1';
+export const { inArtifact } = db;
 export const uid = () => crypto.randomUUID();
 
 export const S = { players: [], modes: [], seasons: [], tournaments: [], races: [], settings: null, league: null };
@@ -46,8 +48,9 @@ const deepDefaults = (base, value) => {
 
 async function load() {
   let d = await db.readAll();
-  const ops = rosterOps(d);
-  if (ops.length) { await db.commit(ops); d = await db.readAll(); }
+  if (!d.players.length) { await db.prepare(seedOps()); d = await db.readAll(); }
+  const ops = [...modeOps(d, DEFAULT_MODES), ...rosterOps(d)];
+  if (ops.length) { await db.prepare(ops); d = await db.readAll(); }
   S.players = d.players.sort((a, b) => a.order - b.order);
   S.modes = d.modes.sort((a, b) => a.order - b.order);
   S.seasons = d.seasons.sort((a, b) => a.no - b.no);
@@ -105,10 +108,10 @@ function seedOps() {
 }
 
 export async function init(onRemoteChange) {
-  await db.openDb();
-  if (!(await db.readAll()).players.length) await db.commit(seedOps());
+  const reload = async () => { await load(); onRemoteChange(); };
+  await db.openDb(reload);
   await load();
-  channel?.addEventListener('message', async () => { await load(); onRemoteChange(); });
+  if (!db.inArtifact) channel?.addEventListener('message', reload);
 }
 
 /** Erst speichern, dann den Speicherstand übernehmen: Schlägt das Schreiben fehl, bleibt alles beim Alten. */
@@ -121,7 +124,7 @@ async function save(ops) {
     if (e.name === 'QuotaExceededError') fail('Der Browser hat keinen Speicherplatz mehr. Sichere die Liga in den Einstellungen und gib Platz frei.');
     throw e;
   }
-  channel?.postMessage('changed');
+  if (!db.inArtifact) channel?.postMessage('changed');
 }
 
 const nextSeq = () => (S.races.at(-1)?.seq ?? 0) + 1;
@@ -193,7 +196,7 @@ export async function createTournament({ modeId, coms, races, mods }) {
     id: uid(), no, name: `Turnier ${no}`, modeId, seasonId: s?.id ?? null, participants: [ME, ...coms], races, mods, points: [...m.points],
     tracks: poolOf(m), status: 'active', source: 'manual', pending: null, createdAt: Date.now(), finishedAt: null,
   };
-  t.pending = { votes: comVotes(t, coms, S.league, []), drawn: null, ...rollMods(mods, t.participants, rng) };
+  t.pending = { votes: comVotes(t, coms, S.league, []), drawn: null, speed: m.speed, ...rollMods(mods, t.participants, rng) };
   ops.push(['tournaments', 'add', t]);
   await save(ops);
   S.tournaments.push(t);
@@ -258,7 +261,7 @@ export async function setOpponents(id, coms) {
   return putTournament({ ...t, participants, pending: { ...t.pending, votes, teams } });
 }
 
-/** Lost Geschwindigkeit und Teams des anstehenden Rennens neu aus, soweit sie auf Zufall stehen. */
+/** Lost die Teams des anstehenden Rennens neu aus, wenn sie auf Zufall stehen. */
 export async function rerollMods(id) {
   const t = tournament(id);
   if (t.status !== 'active') fail('Dieses Turnier ist schon beendet.');
@@ -287,7 +290,7 @@ export async function submitResult(tournamentId, order) {
   assertRace(r);
   const finished = done.length + 1 >= t.races;
   const next = { ...t, status: finished ? 'done' : 'active', finishedAt: finished ? r.ts : null, pending: null };
-  if (!finished) next.pending = { votes: comVotes(t, t.participants.slice(1), S.league, [...done.map(x => x.trackId), r.trackId]), drawn: null, ...rollMods(t.mods, t.participants, rng, r.teams) };
+  if (!finished) next.pending = { votes: comVotes(t, t.participants.slice(1), S.league, [...done.map(x => x.trackId), r.trackId]), drawn: null, speed: mode(t.modeId).speed, ...rollMods(t.mods, t.participants, rng, r.teams) };
   await putTournament(next, [['races', 'add', r]]);
   S.races.push(r);
   S.league.apply(r);
@@ -379,8 +382,8 @@ export async function simulate({ modeId, coms, size, count, unit, tracks, mods }
           const { rating } = S.league.board(modeId).players.get(id);
           return { id, mmr: rating.mmr, trend: rating.trend, prefs: player(id).prefs, book: S.league.trackBook.get(`${modeId}|${id}|${trackId}`) };
         });
-        const order = simulateRace({ drivers, trackId, pool: tracks, scale, luck: luck * speedOf(roll.speed).noise, cfg: S.settings.sim }, rng).map(d => d.id);
-        const r = { id: uid(), seq: seq++, ts: now, modeId, seasonId: s?.id ?? null, tournamentId: t.id, trackId, source: 'sim', batch, votes, drawn, results: table(order, m.points), ...roll };
+        const order = simulateRace({ drivers, trackId, pool: tracks, scale, luck: luck * speedOf(m.speed).noise, cfg: S.settings.sim }, rng).map(d => d.id);
+        const r = { id: uid(), seq: seq++, ts: now, modeId, seasonId: s?.id ?? null, tournamentId: t.id, trackId, source: 'sim', batch, votes, drawn, results: table(order, m.points), speed: m.speed, ...roll };
         if (t.id) { r.no = i; r.slot = `${t.id}:${i}`; }
         assertRace(r);
         S.league.apply(r); // die nächste Simulation braucht den neuen Stand
@@ -424,6 +427,8 @@ export async function saveMode(data) {
   const m = { ...old, ...data };
   if (!m.name.trim()) fail('Der Spielmodus braucht einen Namen.');
   if (S.modes.some(x => x.id !== m.id && x.name.toLowerCase() === m.name.trim().toLowerCase())) fail('Es gibt schon einen Spielmodus mit diesem Namen.');
+  if (m.speed !== old?.speed && !SPEEDS.some(s => s.id === m.speed)) fail('Wähle 150 ccm, 200 ccm oder Spiegel.');
+  if (old && m.speed !== old.speed && (S.races.some(r => r.modeId === m.id) || S.tournaments.some(t => t.modeId === m.id))) fail('In diesem Modus gibt es schon Rennen. Lege für eine andere Geschwindigkeit einen eigenen Modus an.');
   if (!(m.races >= 1 && m.races <= 96)) fail('Ein Turnier hat 1 bis 96 Rennen.');
   if (!(m.participants >= 2 && m.participants <= 12)) fail('Es sind 2 bis 12 Teilnehmer möglich.');
   if (m.tracks && !m.tracks.length) fail('Wähle mindestens eine Strecke aus.');
@@ -434,7 +439,7 @@ export async function saveMode(data) {
 }
 
 export const newMode = () => ({
-  id: uid(), name: '', desc: '', items: GAMES.mk8dx.items.map(i => i.id), order: S.modes.length, builtin: false, gameId: 'mk8dx',
+  id: uid(), name: '', desc: '', items: GAMES.mk8dx.items.map(i => i.id), order: S.modes.length, builtin: false, gameId: 'mk8dx', speed: '150',
   races: 12, participants: 12, tracks: null, points: [...S.settings.points], mmr: null,
 });
 
@@ -446,6 +451,7 @@ export async function removeMode(id) {
   await load();
 }
 export async function restoreMode(id) {
+  if (!SPEEDS.some(s => s.id === mode(id).speed)) fail('Diese Geschwindigkeit gibt es nicht mehr.');
   await save([['modes', 'put', { ...mode(id), archived: false }]]);
   await load();
 }

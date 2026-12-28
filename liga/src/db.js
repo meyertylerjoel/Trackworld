@@ -1,12 +1,22 @@
 // IndexedDB: normalisierte Speicher, die über IDs verknüpft sind. Alle Schreibvorgänge einer
 // Aktion laufen in einer Transaktion: entweder wird alles gespeichert oder nichts.
+// Im Claude-Artefakt übernimmt cloud.js: Der Spielstand liegt dann im Claude-Konto statt im Browser.
+import { openCloud } from './cloud.js';
+
 const NAME = 'kart-liga';
 const VERSION = 1;
 export const STORES = ['meta', 'players', 'modes', 'seasons', 'tournaments', 'races'];
 
 let db;
+let cloud = null;
+/** Läuft die Seite als Artefakt? */
+export const inArtifact = typeof window !== 'undefined' && typeof window.claude?.use === 'function';
 
-export function openDb() {
+export async function openDb(onRemote) {
+  if (inArtifact) cloud = await openCloud(STORES, onRemote); else await openLocal();
+}
+
+function openLocal() {
   return new Promise((resolve, reject) => {
     const req = indexedDB.open(NAME, VERSION);
     req.onupgradeneeded = () => {
@@ -31,6 +41,7 @@ export function openDb() {
 }
 
 export function readAll() {
+  if (cloud) return cloud.readAll();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORES);
     const out = {};
@@ -40,8 +51,12 @@ export function readAll() {
   });
 }
 
+/** Vorbelegung und Umstellungen beim Laden. Im Konto werden sie erst mit der nächsten Änderung gespeichert. */
+export const prepare = ops => (cloud ? cloud.prepare(ops) : commit(ops));
+
 /** ops: [[store, 'put' | 'add' | 'delete' | 'clear', value]] */
 export function commit(ops) {
+  if (cloud) return cloud.commit(ops);
   return new Promise((resolve, reject) => {
     const tx = db.transaction([...new Set(ops.map(o => o[0]))], 'readwrite');
     let failed = null;

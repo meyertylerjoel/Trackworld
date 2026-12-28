@@ -31,7 +31,6 @@ function filterBar(key, fields) {
     source: () => sel('source', 'Quelle', sourceOptions(f.source)),
     seasonId: () => (S.seasons.length ? sel('seasonId', 'Saison', option('', 'Alle', f.seasonId) + S.seasons.map(s => option(s.id, s.name, f.seasonId)).join('')) : ''),
     tournamentId: () => (S.tournaments.length ? sel('tournamentId', 'Turnier', option('', 'Alle', f.tournamentId) + [...S.tournaments].reverse().slice(0, 300).map(t => option(t.id, t.name, f.tournamentId)).join('')) : ''),
-    speed: () => sel('speed', 'Geschwindigkeit', option('', 'Alle', f.speed) + SPEEDS.map(x => option(x.id, x.name, f.speed)).join('')),
     team: () => sel('team', 'Teams', option('', 'Alle', f.team) + option('0', 'Ohne Teams', f.team) + TEAM_SIZES.map(n => option(n, formatName(n), f.team)).join('')),
     dates: () => ['from', 'to'].map(k => `<label class="field inline"><span>${k === 'from' ? 'Von' : 'Bis'}</span><input type="date" value="${esc(f[k] ?? '')}" data-change="filter" data-key="${key}" data-f="${k}"></label>`).join(''),
   };
@@ -51,7 +50,7 @@ export function historyPage(tab = 'rennen') {
 }
 function raceHistory(sim) {
   const key = sim ? 'sims' : 'races';
-  const bar = filterBar(key, sim ? ['modeId', 'speed', 'team', 'playerId', 'trackId', 'tournamentId', 'dates'] : ['modeId', 'speed', 'team', 'playerId', 'trackId', 'source', 'seasonId', 'tournamentId', 'dates']);
+  const bar = filterBar(key, sim ? ['modeId', 'team', 'playerId', 'trackId', 'tournamentId', 'dates'] : ['modeId', 'team', 'playerId', 'trackId', 'source', 'seasonId', 'tournamentId', 'dates']);
   const f = U.filter[key];
   const list = filterRaces(S.races, sim ? { ...f, source: 'sim' } : f).reverse();
   if (!list.length) return bar + empty('Keine Rennen gefunden', S.races.length ? 'Ändere die Filter, um andere Rennen zu sehen.' : 'Sobald du ein Rennen einträgst oder simulierst, erscheint es hier.');
@@ -160,7 +159,7 @@ export function statsPage(tab = 'uebersicht', a) {
   if (a && player(a)) { U.duel = { a, b: a === ME ? S.league.standings(selectedMode().id, comIds())[0].id : ME }; }
   const link = (id, label) => `<a role="tab" aria-selected="${tab === id}" href="#/statistiken/${id}">${label}</a>`;
   const nav = `<div class="tabs" role="tablist">${link('uebersicht', 'Übersicht')}${link('verlauf', 'MMR-Verlauf')}${link('strecken', 'COMs auf Strecken')}${link('vergleich', 'Direktvergleich')}${link('rekorde', 'Rekorde')}</div>`;
-  const bar = filterBar('stats', ['modeId', 'speed', 'team', 'source', 'seasonId', 'dates']);
+  const bar = filterBar('stats', ['modeId', 'team', 'source', 'seasonId', 'dates']);
   const races = filterRaces(S.races, U.filter.stats);
   const body = ({ verlauf: courses, strecken: comTracks, vergleich: duel, rekorde: leagueRecords }[tab] ?? overview);
   return `${head('Statistiken', '<button class="btn" data-act="csv-stats">Als CSV sichern</button>')}${nav}${bar}${races.length ? body(races) : empty('Keine Rennen in dieser Auswahl', S.races.length ? 'Ändere die Filter, um andere Rennen auszuwerten.' : 'Trage ein Rennen ein oder simuliere welche, dann füllt sich dieser Bereich.')}`;

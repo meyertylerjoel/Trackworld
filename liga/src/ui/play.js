@@ -4,12 +4,12 @@ import { S, activeTournament, comIds, mode, player, racesOf, tournament } from '
 import { ME } from '../data/defaults.js';
 import { cupOf, gameOf, poolOf, track } from '../data/games.js';
 import { shuffle } from '../core/random.js';
-import { formatName, RANDOM, SPEEDS, speedOf, TEAM_SIZES, teamIndex, TEAMS, teamsFit } from '../core/mods.js';
+import { formatName, RANDOM, speedOf, TEAM_SIZES, teamIndex, TEAMS, teamsFit } from '../core/mods.js';
 import { tally } from '../core/voting.js';
 import { standingsOf, playerStats, teamResult, teamStandings } from '../core/stats.js';
 import { $, $$, act, closeDialog, confirmDialog, csv, dateTime, dec, delta, dialog, esc, num, pct, reducedMotion, signed, toast, wait } from './dom.js';
 import { U, go, render, selectedMode } from './state.js';
-import { empty, fold, head, modText, raceTeams, teamTable, teamTag, avatar, modeSelect, nameOf, option, place, resultTable, sourceTag, tabs, trackName, voteBoard, who } from './parts.js';
+import { empty, fold, head, modText, raceTeams, teamTable, teamTag, avatar, modeSelect, nameOf, option, place, resultTable, sourceTag, speedText, tabs, trackName, voteBoard, who } from './parts.js';
 
 const itemText = m => {
   const items = gameOf(m).items;
@@ -19,7 +19,7 @@ const itemText = m => {
   const off = items.filter(i => !m.items.includes(i.id)).map(i => i.name);
   return off.length < on.length ? `Verboten: ${off.join(', ')}` : `Erlaubt: ${on.join(', ')}`;
 };
-export const rulesLine = m => `${esc(itemText(m))}. ${m.tracks ? `${m.tracks.length} ausgewählte` : `Alle ${poolOf(m).length}`} Strecken.`;
+export const rulesLine = m => `${speedText(m.speed, m) ? `${speedText(m.speed, m)}. ` : ''}${esc(itemText(m))}. ${m.tracks ? `${m.tracks.length} ausgewählte` : `Alle ${poolOf(m).length}`} Strecken.`;
 
 // ---------- Teilnehmerauswahl ----------
 const lastOpponents = () => S.tournaments.filter(t => t.source === 'manual').at(-1)?.participants.slice(1);
@@ -30,18 +30,18 @@ const setup = key => {
   if (U.setup[key]?.modeId !== m.id) {
     const last = S.tournaments.filter(t => t.source === (key === 'sim' ? 'sim' : 'manual')).at(-1);
     const coms = key === 'sim' ? comIds() : (lastOpponents()?.filter(p => comIds().includes(p)) ?? randomComs(m.participants - 1)).slice(0, m.participants - 1);
-    U.setup[key] = { modeId: m.id, coms, size: m.participants, races: m.races, count: 12, unit: 'race', tracks: null, mods: { speed: RANDOM, team: RANDOM, ...last?.mods } };
+    const mods = U.setup[key]?.mods ?? { team: last?.mods?.team ?? RANDOM };
+    U.setup[key] = { modeId: m.id, coms, size: m.participants, races: m.races, count: 12, unit: 'race', tracks: null, mods };
   }
   return U.setup[key];
 };
 
-// ---------- Geschwindigkeit und Teams ----------
+// ---------- Teams ----------
 const modPicker = (key, drivers) => {
   const { mods } = setup(key);
   const chips = (kind, list) => `<div class="chips">${list.map(([id, label, off]) => `<button type="button" class="chip" aria-pressed="${mods[kind] === id}" data-act="set-mod" data-key="${key}" data-kind="${kind}" data-id="${id}"${off ? ' disabled' : ''}>${label}</button>`).join('')}</div>`;
-  return `<div class="mod-picker"><h3>Geschwindigkeit</h3>${chips('speed', [[RANDOM, 'Zufällig'], ...SPEEDS.map(s => [s.id, s.name])])}
-    <h3>Teams</h3>${chips('team', [[RANDOM, 'Zufällig'], [0, 'Ohne'], ...TEAM_SIZES.map(n => [n, teamsFit(n, drivers) ? formatName(n, drivers) : `${n}er-Teams`, !teamsFit(n, drivers)])])}
-    ${Object.values(mods).includes(RANDOM) ? '<p class="muted">„Zufällig“ wird vor jedem Rennen neu ausgelost.</p>' : ''}</div>`;
+  return `<div class="mod-picker"><h3>Teams</h3>${chips('team', [[RANDOM, 'Zufällig'], [0, 'Ohne'], ...TEAM_SIZES.map(n => [n, teamsFit(n, drivers) ? formatName(n, drivers) : `${n}er-Teams`, !teamsFit(n, drivers)])])}
+    ${mods.team === RANDOM ? '<p class="muted">„Zufällig“ wird vor jedem Rennen neu ausgelost.</p>' : ''}</div>`;
 };
 act('set-mod', el => { const { key, kind, id } = el.dataset; setup(key).mods = { ...setup(key).mods, [kind]: kind === 'team' && id !== RANDOM ? Number(id) : id }; render(); });
 
@@ -119,8 +119,8 @@ act('swap-save', async () => {
 function modStrip(t) {
   const { speed, teams } = t.pending;
   if (!speed) return '';
-  const random = Object.values(t.mods).includes(RANDOM);
-  return `<section class="mods"><div class="mods-top"><p class="mods-title">${modText(t.pending)}${teams ? '' : ', jeder gegen jeden'}</p>${random ? `<button class="link" data-act="reroll" data-id="${t.id}">Neu auslosen</button>` : ''}${teams ? `<button class="link" data-act="teams" data-id="${t.id}">Teams ändern</button>` : ''}</div>
+  const random = t.mods?.team === RANDOM;
+  return `<section class="mods"><div class="mods-top"><p class="mods-title">${speedOf(speed).name}, ${teams ? formatName(teams[0].length, t.participants.length) : 'jeder gegen jeden'}</p>${random ? `<button class="link" data-act="reroll" data-id="${t.id}">Neu auslosen</button>` : ''}${teams ? `<button class="link" data-act="teams" data-id="${t.id}">Teams ändern</button>` : ''}</div>
     ${teams ? `<ul class="lineup" style="--n:${teams.length === 6 ? 3 : teams.length}">${teams.map((g, i) => `<li style="--team:${TEAMS[i].color}">${teamTag(i)}<span>${g.map(id => (id === ME ? `<b>${esc(nameOf(id))}</b>` : esc(nameOf(id)))).join(', ')}</span></li>`).join('')}</ul>` : ''}
     <p class="muted">Stell im Spiel ${speedOf(speed).name} ein${teams ? ' und fahrt ohne Teamwertung. Die Teampunkte zählt die Liga' : ''}.</p></section>`;
 }

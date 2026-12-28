@@ -19,8 +19,10 @@ export function avatar(p, size = 32) {
 }
 
 export const teamTag = i => `<span class="team-tag"><i style="background:${TEAMS[i].color}"></i>${TEAMS[i].name}</span>`;
-/** Kurztext der Modifikation, z. B. „200 cc, 3v3v3v3“; leer bei Rennen ohne Angabe. */
-export const modText = r => [r.speed && speedOf(r.speed).name, r.teams && formatName(r.teams[0].length, r.teams.flat().length)].filter(Boolean).join(', ');
+/** Geschwindigkeit, falls sie nicht schon im Namen des Modus steht */
+export const speedText = (speed, m) => (speed && !m.name.includes(speedOf(speed).name) ? speedOf(speed).name : '');
+/** Kurztext zu Geschwindigkeit und Teams, z. B. „3v3v3v3“; leer bei Rennen ohne Angabe. */
+export const modText = r => [speedText(r.speed, mode(r.modeId)), r.teams && formatName(r.teams[0].length, r.teams.flat().length)].filter(Boolean).join(', ');
 /** Auf- und zuklappbarer Bereich, der beim Neuzeichnen offen bleibt. */
 export const fold = (key, label, body) => `<button class="link fold" data-act="toggle" data-key="${key}" aria-expanded="${!!U.open?.[key]}">${esc(label)}</button>${U.open?.[key] ? body : ''}`;
 

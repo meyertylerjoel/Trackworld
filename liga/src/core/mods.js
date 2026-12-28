@@ -1,14 +1,15 @@
-// Modifikationen eines Rennens: Geschwindigkeit und Teams. Beide gelten zusätzlich zum Spielmodus
-// und werden je Rennen gespeichert (`race.speed`, `race.teams`); ältere Rennen haben keine.
+// Geschwindigkeit und Teams. Die Geschwindigkeit gehört zum Spielmodus, Teams sind eine Modifikation je Rennen.
+// Beides wird im Rennen gespeichert (`race.speed`, `race.teams`); sehr alte Rennen haben keine Angabe.
 import { shuffle } from './random.js';
 
 export const RANDOM = 'zufall';
-/** noise: Streuung in der Simulation. Über alle Geschwindigkeiten im Schnitt 1. */
+/** noise: Streuung in der Simulation */
 export const SPEEDS = [
-  { id: '50', name: '50 cc', noise: 0.9 }, { id: '100', name: '100 cc', noise: 0.95 }, { id: '150', name: '150 cc', noise: 1 },
-  { id: '200', name: '200 cc', noise: 1.1 }, { id: 'spiegel', name: 'Spiegel', noise: 1.05 },
+  { id: '150', name: '150 ccm', noise: 1 }, { id: '200', name: '200 ccm', noise: 1.1 }, { id: 'spiegel', name: 'Spiegel', noise: 1.05 },
 ];
-export const speedOf = id => SPEEDS.find(s => s.id === id);
+/** Gibt es nur noch in früheren Rennen */
+export const OLD_SPEEDS = [{ id: '50', name: '50 ccm' }, { id: '100', name: '100 ccm' }];
+export const speedOf = id => [...SPEEDS, ...OLD_SPEEDS].find(s => s.id === id);
 export const TEAM_SIZES = [2, 3, 4, 6];
 export const TEAMS = [['Rot', '#e0493e'], ['Blau', '#338ced'], ['Gelb', '#ffc83d'], ['Grün', '#3fae5a'], ['Lila', '#a678e2'], ['Orange', '#f0842c']]
   .map(([name, color]) => ({ name: `Team ${name}`, color }));
@@ -23,17 +24,15 @@ export const rollTeams = (ids, size, rng) => {
   return Array.from({ length: ids.length / size }, (_, i) => mixed.slice(i * size, (i + 1) * size));
 };
 
-/** mods: { speed, team }, jeweils fest oder RANDOM; team 0 = ohne. Feste Teams bleiben über `keep` ein Turnier lang zusammen. */
+/** mods: { team }, fest oder RANDOM; 0 = ohne. Feste Teams bleiben über `keep` ein Turnier lang zusammen. */
 export function rollMods(mods, ids, rng, keep = null) {
-  if (!mods) return { speed: null, teams: null };
+  if (!mods) return { teams: null };
   const pick = list => list[Math.floor(rng() * list.length)];
-  const speed = mods.speed === RANDOM ? pick(SPEEDS).id : mods.speed;
   const size = mods.team === RANDOM ? pick([0, ...TEAM_SIZES.filter(s => teamsFit(s, ids.length))]) : mods.team;
-  return { speed, teams: size ? (mods.team !== RANDOM && keep) || rollTeams(ids, size, rng) : null };
+  return { teams: size ? (mods.team !== RANDOM && keep) || rollTeams(ids, size, rng) : null };
 }
 
 export function modsError(mods, drivers) {
-  if (mods.speed !== RANDOM && !speedOf(mods.speed)) return 'Unbekannte Geschwindigkeit.';
   if (mods.team === RANDOM || mods.team === 0) return null;
   if (!TEAM_SIZES.includes(mods.team)) return 'Unbekanntes Teamformat.';
   return teamsFit(mods.team, drivers) ? null : `${drivers} Fahrer lassen sich nicht in ${mods.team}er-Teams aufteilen. Ändere die Fahrerzahl oder das Teamformat.`;

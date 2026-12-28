@@ -7,7 +7,7 @@ export function filterRaces(races, f = {}) {
   return races.filter(r =>
     (!f.modeId || r.modeId === f.modeId) && (!f.source || r.source === f.source) &&
     (!f.seasonId || r.seasonId === f.seasonId) && (!f.trackId || r.trackId === f.trackId) &&
-    (!f.speed || r.speed === f.speed) && (!f.team || teamSize(r) === Number(f.team)) &&
+    (!f.team || teamSize(r) === Number(f.team)) &&
     (!f.tournamentId || r.tournamentId === f.tournamentId) &&
     (!f.playerId || r.results.some(x => x.p === f.playerId)) &&
     (from === null || r.ts >= from) && (to === null || r.ts <= to));

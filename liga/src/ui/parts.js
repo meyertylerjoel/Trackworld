@@ -1,29 +1,24 @@
 // Wiederverwendete Bausteine.
 import { S, activeModes, mode, player, tournament } from '../store.js';
 import { ME } from '../data/defaults.js';
-import { cupOf, gameOf, track } from '../data/games.js';
+import { character, cupOf, gameOf, track } from '../data/games.js';
 import { rankProgress } from '../core/ranks.js';
 import { dateTime, delta, esc, num, shownDelta } from './dom.js';
 import { selectedMode } from './state.js';
 
-const PATTERNS = {
-  mitte: s => `<path d="M8 17C11 11 16 8.5 23 8.5" stroke="${s}" stroke-width="4" fill="none" stroke-linecap="round"/>`,
-  krone: s => `<path d="M9 19l1-8 4 4 4-7 4 6 4-6 1 5" fill="none" stroke="${s}" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>`,
-  punkte: s => `<g fill="${s}"><circle cx="13" cy="14" r="3.6"/><circle cx="22" cy="9.6" r="2.7"/><circle cx="11.5" cy="25" r="3"/><circle cx="29.5" cy="11" r="1.8"/></g>`,
-  schild: s => `<path d="M9 20c0-6 5-11 12-11l-4 8 1 7-5 6c-3-2-4-6-4-10Z" fill="${s}"/>`,
-  zacken: s => `<path d="M7 21l5-3-1-5 6 1 1-6 6 4 4-5 3 4-7 2-3 3-5 1-2 5-7 1Z" fill="${s}"/>`,
-  karo: s => `<g fill="${s}"><path d="M9 15l4-3.5 3 4-4 3.5zM16 15.500l4-3.5-3-4-4 3.500zM20 12l4-3 1.5 3-3 2z"/><path d="M8 24l4-5 3 4-3 5z"/></g>`,
-};
-export const patternNames = Object.keys(PATTERNS);
+const readable = hex => { const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)); return r * 0.299 + g * 0.587 + b * 0.114 > 140 ? '#14222c' : '#ffffff'; };
 
-export function helmet(p, size = 32) {
-  const { base, stripe, pattern } = p.helmet;
-  return `<svg class="helmet" width="${size}" height="${size}" viewBox="0 0 40 40" aria-hidden="true"><path fill="${esc(base)}" d="M4 23C4 12 12 4 22 4s15 7 15 15v4H24l-2 6h12l-1 4c-.5 2-2 3-4 3H14C8 36 4 30 4 23Z"/>${(PATTERNS[pattern] ?? PATTERNS.mitte)(esc(stripe))}<path fill="#0d171e" d="M24.5 15H36c.8 2.5 1 5 1 8H24.500c-2.3 0-3.5-1.8-3.5-4s1.2-4 3.5-4Z"/><path d="M26 17.500h6" stroke="#8fd3ff" stroke-width="1.6" stroke-linecap="round" opacity=".8"/></svg>`;
+/** Profilbild: Hauptfarbe der Figur, Ring in der Zweitfarbe und ein Kürzel. */
+export function avatar(p, size = 32) {
+  const c = p.com && character(p.name);
+  const [color, accent] = c ? [c.color, c.accent] : p.colors ?? [p.helmet?.base ?? '#8d99a3', p.helmet?.stripe ?? '#ffffff'];
+  const short = c ? c.short : p.name.slice(0, 2);
+  return `<svg class="avatar" width="${size}" height="${size}" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="20" fill="${esc(accent)}"/><circle cx="20" cy="20" r="16.5" fill="${esc(color)}"/><text x="20" y="26" text-anchor="middle" fill="${readable(color)}">${esc(short)}</text></svg>`;
 }
 
 export const who = (id, { size = 28, link = true, sub = '' } = {}) => {
   const p = player(id);
-  const inner = `${helmet(p, size)}<span class="who-name">${esc(p.name)}${sub ? `<small>${esc(sub)}</small>` : ''}</span>`;
+  const inner = `${avatar(p, size)}<span class="who-name">${esc(p.name)}${sub ? `<small>${esc(sub)}</small>` : ''}</span>`;
   const cls = `who${id === ME ? ' me' : ''}`;
   return link ? `<a class="${cls}" href="#/spieler/${esc(id)}">${inner}</a>` : `<span class="${cls}">${inner}</span>`;
 };

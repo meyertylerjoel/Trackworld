@@ -7,11 +7,11 @@ import { moveRank, rankSteps, stepIndex } from '../src/core/ranks.js';
 import { League, raceError } from '../src/core/league.js';
 import { assignPreferences, comVote, drawVote, openPool, tally } from '../src/core/voting.js';
 import { itemLuck, simulateRace } from '../src/core/simulate.js';
-import { gauss, seededRng } from '../src/core/random.js';
+import { dealer, gauss, seededRng } from '../src/core/random.js';
 import { headToHead, playerStats, standingsOf } from '../src/core/stats.js';
 
 const game = GAMES.mk8dx;
-const coms = game.league.map(c => c.id);
+const coms = game.characters.slice(0, 11).map(c => c.name);
 const ids = [ME, ...coms];
 const pool = game.tracks.map(t => t.id);
 const field = mmrs => mmrs.map((mmr, i) => ({ id: `p${i}`, pos: i + 1, rating: { ...newRating(MMR_RULES), mmr } }));
@@ -38,12 +38,11 @@ function simulate(count, seed, prefs = null) {
   return { league, races, prefs };
 }
 
-test('Streckenpool: 24 Cups, 96 eindeutige Strecken, 11 Ligafahrer', () => {
+test('Streckenpool: 24 Cups, 96 Strecken, 51 Figuren mit eigenem Profilbild', () => {
   assert.equal(game.cups.length, 24);
   assert.equal(new Set(pool).size, 96);
   assert.equal(new Set(game.tracks.map(t => t.full)).size, 96);
-  assert.equal(coms.length, 11);
-  assert.ok(game.league.every(c => game.roster.includes(c.name)));
+  for (const key of ['name', 'short', 'color']) assert.equal(new Set(game.characters.map(c => c[key])).size, 51, key);
 });
 
 test('MMR: Nullsumme, Sieger verliert nie, starke Gegner bringen mehr', () => {
@@ -181,7 +180,7 @@ test('Statistiken: Serien, Duelle, Turniertabelle', () => {
   const { history } = build(races);
   const s = playerStats(ME, races, history);
   assert.deepEqual([s.races, s.wins, s.streak, s.worst, s.points, s.mode], [3, 2, 2, 12, 31, 1]);
-  const d = headToHead(ME, 'mario', races, history);
+  const d = headToHead(ME, 'Mario', races, history);
   assert.deepEqual([d.winsA, d.winsB], [2, 1]);
   assert.equal(standingsOf(races, history)[0].id, ME);
 });
@@ -193,4 +192,17 @@ test('Leistung: 10.000 Rennen neu berechnen', () => {
   const ms = performance.now() - t;
   if (process.env.SHOW) console.log('10k', ms);
   assert.ok(ms < 3000, `${ms} ms`);
+});
+
+test('Felder: 12 aus 51, jeder gleich oft, niemand doppelt', () => {
+  const all = game.characters.map(c => c.name);
+  const deal = dealer(all, 12, seededRng(5)), count = {};
+  for (let i = 0; i < 510; i++) {
+    const field = deal();
+    assert.equal(new Set(field).size, 12);
+    field.forEach(id => { count[id] = (count[id] ?? 0) + 1; });
+  }
+  const n = all.map(id => count[id]);
+  assert.ok(Math.max(...n) - Math.min(...n) <= 1);
+  assert.deepEqual(dealer(['a', 'b'], 12, seededRng(1))(), ['a', 'b']);
 });

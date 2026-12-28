@@ -1,15 +1,15 @@
 import * as store from '../store.js';
-import { S, mode } from '../store.js';
-import { DEFAULT_SETTINGS } from '../data/defaults.js';
+import { S, mode, player } from '../store.js';
+import { DEFAULT_SETTINGS, ME } from '../data/defaults.js';
 import { gameOf, GAMES } from '../data/games.js';
 import { $$, act, confirmDialog, download, esc, num, toast } from './dom.js';
 import { U, go, render } from './state.js';
-import { badge, empty, head, helmet, option, tabs } from './parts.js';
+import { badge, empty, head, avatar, option, tabs } from './parts.js';
 import { rulesHtml, trackPicker } from './play.js';
 
-const TABS = [['modi', 'Spielmodi'], ['mmr', 'MMR'], ['raenge', 'Ränge'], ['punkte', 'Punkte'], ['simulation', 'Abstimmung & Simulation'], ['fahrer', 'Teilnehmer'], ['daten', 'Daten']];
+const TABS = [['modi', 'Spielmodi'], ['mmr', 'MMR'], ['raenge', 'Ränge'], ['punkte', 'Punkte'], ['simulation', 'Abstimmung & Simulation'], ['fahrer', 'Mein Profil'], ['daten', 'Daten']];
 const MMR_FIELDS = [
-  ['start', 'Startwert', 'Alle zwölf beginnen hier.'], ['scale', 'Skala', 'MMR-Abstand, bei dem der Stärkere zehnmal so oft vorn liegt. Größer spreizt die Rangliste.'],
+  ['start', 'Startwert', 'Alle Fahrer beginnen hier.'], ['scale', 'Skala', 'MMR-Abstand, bei dem der Stärkere zehnmal so oft vorn liegt. Größer spreizt die Rangliste.'],
   ['kNew', 'Gewicht zu Beginn', 'Höchste Änderung im ersten Rennen.'], ['rdNew', 'Unsicherheit zu Beginn', 'Sinkt mit jedem Rennen.'], ['rdMin', 'Kleinste Unsicherheit', 'Je kleiner, desto träger wird die MMR erfahrener Fahrer.'],
   ['rdGames', 'Lernphase', 'Größer heißt: Die MMR bleibt länger beweglich.'], ['trendMin', 'Faktor bei Zufall', 'Gewicht, wenn gute und schlechte Rennen sich abwechseln.'], ['trendMax', 'Faktor bei Trend', 'Gewicht, wenn jemand anhaltend besser oder schlechter fährt als erwartet.'],
 ];
@@ -116,7 +116,7 @@ act('sim-save', async f => {
   render();
 });
 
-const driversTab = () => `<section class="panel"><h2>Die zwölf Teilnehmer</h2><p class="muted">Mario Kart 8 Deluxe lost seine COM-Figuren aus, feste elf gibt es dort nicht. Diese elf bilden deshalb deine Stammbesetzung. Du kannst jedem eine andere Figur geben, ohne dass Ergebnisse verloren gehen.</p><ul class="plain-list">${S.players.map(p => `<li><span class="who">${helmet(p, 34)}<span class="who-name">${esc(p.name)}</span></span><button class="btn" data-act="edit-player" data-id="${p.id}">${p.com ? 'Figur ändern' : 'Profil bearbeiten'}</button></li>`).join('')}</ul></section>`;
+const driversTab = () => `<section class="panel"><h2>Mein Profil</h2><div class="split"><span class="who">${avatar(player(ME), 56)}<span class="who-name">${esc(player(ME).name)}</span></span><button class="btn" data-act="edit-me">Profil bearbeiten</button></div><p class="muted">Die ${store.comIds().length} COMs sind fest. Ihre Lieblingsstrecken änderst du im jeweiligen Profil.</p><a class="link" href="#/coms">Zu den COMs</a></section>`;
 
 const dataTab = () => `<section class="panel"><h2>Sicherung</h2><p>Alle Daten liegen in diesem Browser auf diesem Gerät: ${num(S.races.length)} Rennen, ${num(S.tournaments.length)} Turniere. Sichere sie regelmäßig und nutze die Datei, um auf ein anderes Gerät umzuziehen.</p><div class="actions"><button class="btn primary" data-act="backup">Sicherung herunterladen</button><label class="btn">Sicherung einspielen<input type="file" accept="application/json,.json" data-change="restore" hidden></label></div></section>
 <section class="panel"><h2>Liga zurücksetzen</h2><p>Löscht alle Rennen, Turniere, Saisons und Einstellungen. Die COMs bekommen neue Lieblingsstrecken.</p><button class="btn danger" data-act="reset">Alles löschen und neu beginnen</button></section>`;

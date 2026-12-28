@@ -105,7 +105,8 @@ export class League {
   }
 
   standings(modeId, ids = this.playerIds) {
-    return ids.map(id => (modeId ? this.player(modeId, id) : this.overall(id))).sort((a, b) => b.mmr - a.mmr);
+    return ids.map(id => (modeId ? this.player(modeId, id) : this.overall(id)))
+      .sort((a, b) => (b.games > 0) - (a.games > 0) || b.mmr - a.mmr); // wer noch nicht gefahren ist, steht hinten
   }
 }
 

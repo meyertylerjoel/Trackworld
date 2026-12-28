@@ -1,7 +1,7 @@
 import { S } from '../store.js';
 import { ME } from '../data/defaults.js';
 import { dateTime, esc, mount, num } from './dom.js';
-import { badge, helmet, nameOf } from './parts.js';
+import { badge, avatar, nameOf } from './parts.js';
 import { player } from '../store.js';
 
 export const SERIES = ['#338ced', '#e76624', '#00a888'];
@@ -84,14 +84,15 @@ export function placesChart(places) {
 
 /** Alle Fahrer eines Modus als Positionen auf einer Strecke, eingeteilt durch die Ranggrenzen. */
 export function road(modeId) {
-  const list = S.league.standings(modeId);
-  const started = list.some(p => p.games);
-  if (!started) {
-    return `<div class="road grid-start"><div class="lanes">${list.map((p, i) => `<a class="car${p.id === ME ? ' me' : ''}" href="#/spieler/${p.id}" style="--i:${i}">${helmet(player(p.id), 40)}<span>${esc(nameOf(p.id))}</span></a>`).join('')}</div><p>Startaufstellung: Alle zwölf beginnen bei ${num(S.league.rules(modeId).start)} MMR.</p></div>`;
+  const all = S.league.standings(modeId);
+  const list = all.filter(p => p.games || p.id === ME).sort((a, b) => b.mmr - a.mmr);
+  if (!list.some(p => p.games)) {
+    return `<div class="road grid-start"><div class="lanes">${all.map(p => `<a class="car${p.id === ME ? ' me' : ''}" href="#/spieler/${p.id}" title="${esc(nameOf(p.id))}">${avatar(player(p.id), 34)}</a>`).join('')}</div><p>Startaufstellung: Alle ${all.length} beginnen bei ${num(S.league.rules(modeId).start)} MMR.</p></div>`;
   }
   return mount((el, w) => {
-    const size = w < 560 ? 30 : 40;
-    const slot = size + (w < 560 ? 12 : 26);
+    const dense = list.length > 14; // viele Fahrer: nur Profilbilder, Namen per Tooltip
+    const size = dense ? (w < 560 ? 24 : 30) : w < 560 ? 30 : 40;
+    const slot = size + (dense ? 4 : w < 560 ? 12 : 26);
     let lo = list.at(-1).mmr, hi = list[0].mmr;
     const extra = Math.max(0, 300 - (hi - lo)) / 2;
     lo -= extra; hi += extra;
@@ -105,11 +106,12 @@ export function road(modeId) {
       lanes[lane] = x;
       return { p, x, lane };
     });
-    const laneH = size + 26;
-    const h = lanes.length * laneH + 16;
+    const laneH = size + (dense ? 5 : 26);
+    const h = lanes.length * laneH + (dense ? 30 : 16); // Platz für mein Namensschild in der letzten Reihe
     const marks = S.league.steps.filter(s => s.lo > lo && s.lo < hi).map(s => ({ s, x: X(s.lo) }));
     let lastLabel = -99;
     const signs = marks.filter(k => k.s.div === 0 || k.s.div === null || marks.length < 7).filter(k => { const ok = k.x - lastLabel > 74 && k.x < w - 40; if (ok) lastLabel = k.x; return ok; });
-    el.innerHTML = `<div class="signs">${signs.map(k => `<span style="left:${k.x}px">${badge(k.s, 18)}${num(k.s.lo)}</span>`).join('')}</div><div class="lanes" style="height:${h}px">${marks.map(k => `<i class="mark${k.s.div ? '' : ' big'}" style="left:${k.x}px"></i>`).join('')}${cars.map(({ p, x, lane }) => `<a class="car${p.id === ME ? ' me' : ''}" href="#/spieler/${p.id}" style="left:${x}px;top:${8 + lane * laneH}px;width:${slot}px" title="${esc(nameOf(p.id))}: ${num(p.mmr)} MMR, ${esc(p.step.label)}">${helmet(player(p.id), size)}<span>${esc(w < 560 ? nameOf(p.id).split(' ')[0] : nameOf(p.id))}</span></a>`).join('')}</div>`;
+    const label = p => (!dense || p.id === ME ? `<span>${esc(w < 560 ? nameOf(p.id).split(' ')[0] : nameOf(p.id))}</span>` : '');
+    el.innerHTML = `<div class="signs">${signs.map(k => `<span style="left:${k.x}px">${badge(k.s, 18)}${num(k.s.lo)}</span>`).join('')}</div><div class="lanes" style="height:${h}px">${marks.map(k => `<i class="mark${k.s.div ? '' : ' big'}" style="left:${k.x}px"></i>`).join('')}${cars.map(({ p, x, lane }) => `<a class="car${p.id === ME ? ' me' : ''}" href="#/spieler/${p.id}" style="left:${x}px;top:${8 + lane * laneH}px;width:${slot}px" aria-label="${esc(nameOf(p.id))}" title="${esc(nameOf(p.id))}: ${num(p.mmr)} MMR, ${esc(p.step.label)}">${avatar(player(p.id), size)}${label(p)}</a>`).join('')}</div>`;
   }, 'road', 'MMR aller Fahrer, rechts führt');
 }

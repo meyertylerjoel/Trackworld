@@ -7,7 +7,7 @@ import { filterRaces, headToHead, playerStats } from '../core/stats.js';
 import { tally } from '../core/voting.js';
 import { act, confirmDialog, csv, dateTime, dec, dec2, delta, esc, num, pct, shownDelta, signed, toast } from './dom.js';
 import { U, go, render, selectedMode } from './state.js';
-import { empty, head, helmet, nameOf, option, place, raceList, resultTable, sourceTag, stat, tabs, trackName, trackOptions, voteBoard, who } from './parts.js';
+import { empty, head, avatar, nameOf, option, place, raceList, resultTable, sourceTag, stat, tabs, trackName, trackOptions, voteBoard, who } from './parts.js';
 import { lineChart, mmrPoints, placesChart, SERIES } from './charts.js';
 import { records } from './league.js';
 import { clearEntry, entry, entryOrder, tournamentList } from './play.js';
@@ -52,7 +52,7 @@ function raceHistory(sim) {
 }
 const simTable = list => `<div class="scroll"><table class="data"><thead><tr><th>Rennen</th><th>Zeitpunkt</th><th>Strecke</th><th class="opt">Modus</th><th>Sieger</th><th class="opt">Teilnehmer</th><th class="n">Größter Gewinn und Verlust</th></tr></thead><tbody>${list.map(r => {
   const h = [...hist().get(r.id).values()].sort((a, b) => b.delta - a.delta);
-  return `<tr><td><a href="#/rennen/${r.id}">#${r.seq}</a></td><td>${dateTime(r.ts)}</td><td>${trackName(r.trackId)}</td><td class="opt">${esc(mode(r.modeId).name)}</td><td>${who(r.results[0].p, { size: 24 })}</td><td class="opt helmets">${r.results.map(x => `<span title="${x.pos}. ${esc(nameOf(x.p))}">${helmet(player(x.p), 20)}</span>`).join('')}</td><td class="n">${esc(nameOf(h[0].id))} ${delta(h[0].delta)}<br>${esc(nameOf(h.at(-1).id))} ${delta(h.at(-1).delta)}</td></tr>`;
+  return `<tr><td><a href="#/rennen/${r.id}">#${r.seq}</a></td><td>${dateTime(r.ts)}</td><td>${trackName(r.trackId)}</td><td class="opt">${esc(mode(r.modeId).name)}</td><td>${who(r.results[0].p, { size: 24 })}</td><td class="opt helmets">${r.results.map(x => `<span title="${x.pos}. ${esc(nameOf(x.p))}">${avatar(player(x.p), 20)}</span>`).join('')}</td><td class="n">${esc(nameOf(h[0].id))} ${delta(h[0].delta)}<br>${esc(nameOf(h.at(-1).id))} ${delta(h.at(-1).delta)}</td></tr>`;
 }).join('')}</tbody></table></div>`;
 function archive() {
   const bar = filterBar('tours', ['modeId', 'source', 'seasonId']);
@@ -176,19 +176,14 @@ function chartMode() { return U.filter.stats.modeId || selectedMode().id; }
 function courses(races) {
   const ids = (U.chartIds ??= [ME, ...S.league.standings(selectedMode().id, comIds()).slice(0, 2).map(p => p.id)]);
   const inSet = new Set(races.map(r => r.id)), modeId = chartMode();
-  return `<section class="panel"><h2>MMR-Verlauf im Modus ${esc(mode(modeId).name)}</h2><p class="muted">Bis zu drei Fahrer gleichzeitig. Den Zeitraum bestimmst du mit „Von“ und „Bis“.</p><div class="chips">${S.players.map(p => `<button class="chip" aria-pressed="${ids.includes(p.id)}" data-act="chart-id" data-id="${p.id}">${helmet(p, 24)}${esc(p.name)}</button>`).join('')}</div>${lineChart(ids.map((id, i) => id && { name: nameOf(id), color: SERIES[i], points: mmrPoints(id, modeId, r => inSet.has(r.id)) }).filter(Boolean), { height: 340 })}</section>`;
+  return `<section class="panel"><h2>MMR-Verlauf im Modus ${esc(mode(modeId).name)}</h2><p class="muted">Bis zu drei Fahrer gleichzeitig. Den Zeitraum bestimmst du mit „Von“ und „Bis“.</p><div class="filters">${[0, 1, 2].map(i => `<label class="field inline"><span>Fahrer ${i + 1}</span><select data-change="chart-id" data-i="${i}">${option('', 'Niemand', ids[i])}${S.players.filter(p => p.id === ids[i] || !ids.includes(p.id)).map(p => option(p.id, p.name, ids[i])).join('')}</select></label>`).join('')}</div>${lineChart(ids.map((id, i) => id && { name: nameOf(id), color: SERIES[i], points: mmrPoints(id, modeId, r => inSet.has(r.id)) }).filter(Boolean), { height: 340 })}</section>`;
 }
-act('chart-id', el => {
-  const { id } = el.dataset, slots = U.chartIds, at = slots.indexOf(id); // feste Plätze, damit jeder seine Farbe behält
-  if (at >= 0) { if (slots.filter(Boolean).length > 1) slots[at] = null; } else if (slots.includes(null)) slots[slots.indexOf(null)] = id; else if (slots.length < 3) slots.push(id); else return toast('Drei Fahrer sind das Maximum. Nimm zuerst einen heraus.', true);
-  render();
-});
+act('chart-id', el => { U.chartIds[el.dataset.i] = el.value; render(); });
 function comTracks(races) {
-  return `<div class="cards wide">${comIds().map(id => {
-    const list = playerStats(id, races, hist()).trackList;
+  return `<div class="cards wide">${comIds().map(id => ({ id, list: playerStats(id, races, hist()).trackList })).filter(x => x.list.length).map(({ id, list }) => {
     const often = list.filter(t => t.n >= 2);
     const use = often.length >= 3 ? often : list;
-    return `<section class="card"><div class="card-top">${helmet(player(id), 40)}<h2>${esc(nameOf(id))}</h2></div>${list.length ? `<table class="data slim"><tbody>${use.slice(0, 4).map(t => `<tr><td>${trackName(t.trackId)}</td><td class="n">Ø ${dec(t.avg)}</td><td class="n">${t.wins ? `${t.wins} ${t.wins === 1 ? 'Sieg' : 'Siege'}` : ''}</td><td class="n">${t.n}×</td></tr>`).join('')}</tbody></table>` : '<p class="muted">Keine Rennen</p>'}</section>`;
+    return `<section class="card"><div class="card-top">${avatar(player(id), 40)}<h2>${esc(nameOf(id))}</h2></div><table class="data slim"><tbody>${use.slice(0, 4).map(t => `<tr><td>${trackName(t.trackId)}</td><td class="n">Ø ${dec(t.avg)}</td><td class="n">${t.wins ? `${t.wins} ${t.wins === 1 ? 'Sieg' : 'Siege'}` : ''}</td><td class="n">${t.n}×</td></tr>`).join('')}</tbody></table></section>`;
   }).join('')}</div><p class="muted">Gezeigt werden die vier Strecken mit dem besten Ø Platz, bevorzugt solche mit mindestens zwei Rennen.</p>`;
 }
 function duel(races) {
@@ -200,7 +195,7 @@ function duel(races) {
   const modeId = chartMode(), inSet = new Set(races.map(r => r.id));
   const row = (label, x, y) => `<tr><td class="n">${x}</td><th>${label}</th><td>${y}</td></tr>`;
   const tracks = [...d.tracks.values()].sort((x, y) => y.n - x.n);
-  return `${pickers}<section class="panel duel"><div class="duel-top"><div>${helmet(player(a), 64)}<strong>${esc(nameOf(a))}</strong></div><b>${d.winsA}<span>:</span>${d.winsB}</b><div>${helmet(player(b), 64)}<strong>${esc(nameOf(b))}</strong></div></div><div class="duel-bar"><i style="width:${(d.winsA / d.races) * 100}%;background:${SERIES[0]}"></i><i style="flex:1;background:${SERIES[1]}"></i></div>
+  return `${pickers}<section class="panel duel"><div class="duel-top"><div>${avatar(player(a), 64)}<strong>${esc(nameOf(a))}</strong></div><b>${d.winsA}<span>:</span>${d.winsB}</b><div>${avatar(player(b), 64)}<strong>${esc(nameOf(b))}</strong></div></div><div class="duel-bar"><i style="width:${(d.winsA / d.races) * 100}%;background:${SERIES[0]}"></i><i style="flex:1;background:${SERIES[1]}"></i></div>
   <table class="data duel-table"><tbody>${row('Vor dem anderen im Ziel', pct(d.winsA / d.races), pct(d.winsB / d.races))}${row('Ø Platz in gemeinsamen Rennen', dec(d.avgA), dec(d.avgB))}${row('MMR aus gemeinsamen Rennen', delta(d.deltaA), delta(d.deltaB))}${row(`MMR im Modus ${esc(mode(modeId).name)}`, num(S.league.player(modeId, a).mmr), num(S.league.player(modeId, b).mmr))}</tbody></table><p class="muted">Gemeinsame Rennen: ${num(d.races)}, gemeinsame Turniere: ${num(d.tournaments.size)}</p></section>
   <section class="panel"><h2>MMR-Entwicklung im Modus ${esc(mode(modeId).name)}</h2>${lineChart([a, b].map((id, i) => ({ name: nameOf(id), color: SERIES[i], points: mmrPoints(id, modeId, r => inSet.has(r.id)) })))}</section>
   <section class="panel"><h2>Duelle nach Strecke</h2><div class="scroll"><table class="data"><thead><tr><th>Strecke</th><th class="n">Duelle</th><th class="n">Ø ${esc(nameOf(a))}</th><th class="n">Ø ${esc(nameOf(b))}</th></tr></thead><tbody>${tracks.slice(0, U.limit).map(t => `<tr><td>${trackName(t.trackId)}</td><td class="n">${t.winsA}:${t.winsB}</td><td class="n">${dec(t.sumA / t.n)}</td><td class="n">${dec(t.sumB / t.n)}</td></tr>`).join('')}</tbody></table></div>${tracks.length > U.limit ? '<button class="btn" data-act="more">Mehr zeigen</button>' : ''}</section>`;

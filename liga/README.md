@@ -1,6 +1,6 @@
 # Kart-Liga
 
-Turnier- und Ranglisten-App für Mario Kart 8 Deluxe: ich gegen elf feste COM-Ligafahrer, mit Streckenabstimmung,
+Turnier- und Ranglisten-App für Mario Kart 8 Deluxe: ich gegen alle 51 Figuren als COM-Fahrer, bis zu zwölf pro Rennen, mit Streckenabstimmung,
 eigener MMR je Spielmodus, COM-Simulation, Saisons und Statistiken.
 
 `../liga.html` ist die fertige App in einer Datei. Sie läuft offline und speichert alles in der IndexedDB des Browsers.

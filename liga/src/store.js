@@ -5,7 +5,7 @@ import { DEFAULT_MODES, DEFAULT_SETTINGS, ME } from './data/defaults.js';
 import { League, raceError } from './core/league.js';
 import { assignPreferences, comVote, drawVote, FAVORITES, openPool } from './core/voting.js';
 import { itemLuck, simulateRace } from './core/simulate.js';
-import { secureRng } from './core/random.js';
+import { dealer, secureRng } from './core/random.js';
 
 const rng = secureRng();
 const channel = 'BroadcastChannel' in globalThis ? new BroadcastChannel('kart-liga') : null;
@@ -41,7 +41,9 @@ const deepDefaults = (base, value) => {
 };
 
 async function load() {
-  const d = await db.readAll();
+  let d = await db.readAll();
+  const missing = missingPlayers(d.players);
+  if (missing.length) { await db.commit(missing); d = await db.readAll(); }
   S.players = d.players.sort((a, b) => a.order - b.order);
   S.modes = d.modes.sort((a, b) => a.order - b.order);
   S.seasons = d.seasons.sort((a, b) => a.no - b.no);
@@ -51,13 +53,28 @@ async function load() {
   rebuild();
 }
 
-function seedOps() {
+/** Ergänzt fehlende Fahrer; gilt für den ersten Start ebenso wie für ältere Ligen und Sicherungen. */
+function missingPlayers(existing) {
   const game = GAMES.mk8dx;
   const trackIds = game.tracks.map(t => t.id);
+  const names = new Set(existing.filter(p => p.id !== ME).map(p => p.name));
+  const ids = new Set(existing.map(p => p.id));
+  const ops = ids.has(ME) ? [] : [['players', 'put', { id: ME, order: 0, name: 'Ich', colors: ['#ffc83d', '#14232d'] }]];
+  let order = existing.reduce((n, p) => Math.max(n, p.order), 0);
+  for (const c of game.characters) {
+    if (names.has(c.name)) continue;
+    let id = c.name.toLowerCase().replace(/[^a-zäöüß]+/g, '-').replace(/-$/, '');
+    while (ids.has(id)) id += '-2';
+    ids.add(id);
+    ops.push(['players', 'put', { id, name: c.name, com: true, order: ++order, prefs: assignPreferences(trackIds, rng) }]);
+  }
+  return ops;
+}
+
+function seedOps() {
   return [
     ['meta', 'put', structuredClone(DEFAULT_SETTINGS)],
-    ['players', 'put', { id: ME, order: 0, name: 'Ich', helmet: { base: '#ffc83d', stripe: '#14232d', pattern: 'karo' } }],
-    ...game.league.map((c, i) => ['players', 'put', { ...c, order: i + 1, com: true, prefs: assignPreferences(trackIds, rng) }]),
+    ...missingPlayers([]),
     ...DEFAULT_MODES.map(m => ['modes', 'put', structuredClone(m)]),
   ];
 }
@@ -136,7 +153,7 @@ export async function endSeason(id) {
 
 // ---------- Turnier ----------
 
-export async function createTournament({ modeId, coms, races, aliases = {} }) {
+export async function createTournament({ modeId, coms, races }) {
   if (activeTournament()) fail('Es läuft bereits ein Turnier. Beende es zuerst.');
   const m = mode(modeId);
   if (!coms.length) fail('Wähle mindestens einen COM aus.');
@@ -147,7 +164,7 @@ export async function createTournament({ modeId, coms, races, aliases = {} }) {
   const no = S.tournaments.reduce((n, t) => Math.max(n, t.no), 0) + 1;
   const t = {
     id: uid(), no, name: `Turnier ${no}`, modeId, seasonId: s?.id ?? null, participants: [ME, ...coms], races, points: [...m.points],
-    tracks: poolOf(m), status: 'active', source: 'manual', aliases, pending: null, createdAt: Date.now(), finishedAt: null,
+    tracks: poolOf(m), status: 'active', source: 'manual', pending: null, createdAt: Date.now(), finishedAt: null,
   };
   t.pending = { votes: comVotes(t, coms, S.league, []), drawn: null };
   ops.push(['tournaments', 'add', t]);
@@ -188,7 +205,25 @@ export async function draw(tournamentId) {
   return putTournament({ ...t, pending: { ...t.pending, drawn: drawVote(t.pending.votes, rng) } });
 }
 
-export const setAliases = (id, aliases) => putTournament({ ...tournament(id), aliases });
+/**
+ * Tauscht COMs ab dem nächsten Rennen aus. Steht die Strecke schon fest, bleibt die Abstimmung
+ * bestehen und die Neuen übernehmen die Stimmen der Ausgetauschten.
+ */
+export async function setOpponents(id, coms) {
+  const t = tournament(id);
+  if (t.status !== 'active') fail('Dieses Turnier ist schon beendet.');
+  if (!coms.length || coms.length > 11) fail('Wähle 1 bis 11 COMs aus.');
+  const now = t.participants.slice(1);
+  const added = coms.filter(c => !now.includes(c)), removed = now.filter(c => !coms.includes(c));
+  let { votes } = t.pending;
+  if (t.pending.drawn !== null) {
+    if (added.length !== removed.length) fail(`Die Strecke ist schon ausgelost. Wähle wieder genau ${now.length} COMs.`);
+    votes = votes.map(v => (removed.includes(v.p) ? { ...v, p: added[removed.indexOf(v.p)] } : v));
+  } else {
+    votes = [...votes.filter(v => coms.includes(v.p)), ...comVotes(t, added, S.league, racesOf(id).map(r => r.trackId)), ...votes.filter(v => v.p === ME)];
+  }
+  return putTournament({ ...t, participants: [ME, ...coms], pending: { ...t.pending, votes } });
+}
 
 export async function submitResult(tournamentId, order) {
   const t = tournament(tournamentId);
@@ -251,14 +286,16 @@ export async function deleteRace(id) {
 
 // ---------- Simulation ----------
 
-export async function simulate({ modeId, coms, count, unit, tracks }) {
+export async function simulate({ modeId, coms, size, count, unit, tracks }) {
   const m = mode(modeId);
   if (coms.length < 2) fail('Wähle mindestens zwei COMs aus.');
   if (!tracks.length) fail('Wähle mindestens eine Strecke aus.');
+  if (!(size >= 2 && size <= 12)) fail('Ein Rennen hat 2 bis 12 Fahrer.');
   const perUnit = unit === 'tournament' ? m.races : 1;
   const total = count * perUnit;
   if (!(Number.isInteger(count) && count >= 1 && total <= 5000)) fail('Pro Durchlauf sind 1 bis 5.000 Rennen möglich.');
   const batch = uid();
+  const deal = dealer(coms, size, rng);
   const luck = itemLuck(gameOf(m).items, m.items);
   const { scale } = S.league.rules(modeId);
   const counts = seasonCounts();
@@ -268,22 +305,23 @@ export async function simulate({ modeId, coms, count, unit, tracks }) {
   try {
     for (let u = 0; u < count; u++) {
       const now = Date.now();
+      const field = deal();
       const s = seasonAt(now, counts, ops);
       const t = { id: null, modeId, tracks };
       if (unit === 'tournament') {
         no++;
         Object.assign(t, {
-          id: uid(), no, name: `Turnier ${no}`, seasonId: s?.id ?? null, participants: coms, races: perUnit, points: [...m.points],
-          status: 'done', source: 'sim', batch, aliases: {}, pending: null, createdAt: now, finishedAt: now,
+          id: uid(), no, name: `Turnier ${no}`, seasonId: s?.id ?? null, participants: field, races: perUnit, points: [...m.points],
+          status: 'done', source: 'sim', batch, pending: null, createdAt: now, finishedAt: now,
         });
         ops.push(['tournaments', 'add', t]);
       }
       const played = [];
       for (let i = 1; i <= perUnit; i++) {
-        const votes = comVotes(t, coms, S.league, played);
+        const votes = comVotes(t, field, S.league, played);
         const drawn = drawVote(votes, rng);
         const { trackId } = votes[drawn];
-        const drivers = coms.map(id => {
+        const drivers = field.map(id => {
           const { rating } = S.league.board(modeId).players.get(id);
           return { id, mmr: rating.mmr, trend: rating.trend, prefs: player(id).prefs, book: S.league.trackBook.get(`${modeId}|${id}|${trackId}`) };
         });
@@ -362,7 +400,7 @@ export async function savePlayer(id, patch) {
   const next = { ...player(id), ...patch };
   next.name = next.name.trim().slice(0, 24);
   if (!next.name) fail('Gib einen Namen ein.');
-  if (S.players.some(p => p.id !== id && p.name === next.name)) fail(`${next.name} fährt schon in der Liga mit.`);
+  if (next.name !== player(id).name && S.players.some(p => p.id !== id && p.name === next.name)) fail(`${next.name} fährt schon in der Liga mit.`);
   if (next.prefs && next.prefs.favorites.length !== FAVORITES) fail(`Jeder COM hat genau ${FAVORITES} Lieblingsstrecken, damit niemand im Vorteil ist.`);
   if (next.prefs) {
     // Abneigungen dürfen sich nicht mit Lieblingsstrecken überschneiden; frei gewordene Plätze füllen.
@@ -384,7 +422,7 @@ export async function restore(data) {
   const pids = data.players.map(p => p.id);
   const modeIds = new Set(data.modes.map(m => m.id));
   const trackIds = GAMES.mk8dx.tracks.map(t => t.id);
-  if (!pids.includes(ME) || pids.length !== 12 || !data.meta.some(m => m.id === 'settings')) fail('Die Sicherung ist unvollständig.');
+  if (!pids.includes(ME) || pids.length < 12 || !data.meta.some(m => m.id === 'settings')) fail('Die Sicherung ist unvollständig.');
   for (const r of data.races) {
     const err = !modeIds.has(r.modeId) ? 'Unbekannter Spielmodus.' : !Array.isArray(r.votes) || !Array.isArray(r.results) ? 'Daten fehlen.' : raceError(r, { playerIds: pids, trackIds });
     if (err) fail(`Die Sicherung ist beschädigt (Rennen ${r.seq}): ${err}`);

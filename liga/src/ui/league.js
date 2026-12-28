@@ -2,12 +2,12 @@
 import * as store from '../store.js';
 import { S, activeModes, activeTournament, comIds, currentSeason, mode, player, season } from '../store.js';
 import { ME } from '../data/defaults.js';
-import { gameOf, track } from '../data/games.js';
+import { track } from '../data/games.js';
 import { headToHead, filterRaces, playerStats, seasonTable, SEASON_CRITERIA } from '../core/stats.js';
 import { trackForm } from '../core/voting.js';
 import { act, closeDialog, confirmDialog, csv, date, dec, delta, dialog, esc, num, pct, signed, toast } from './dom.js';
 import { U, go, render, selectedMode } from './state.js';
-import { badge, empty, head, helmet, modeSelect, nameOf, option, patternNames, place, progress, raceList, rank, stat, tabs, trackName, who } from './parts.js';
+import { badge, empty, head, avatar, modeSelect, nameOf, option, place, progress, raceList, rank, stat, tabs, trackName, who } from './parts.js';
 import { lineChart, mmrPoints, placesChart, road, SERIES } from './charts.js';
 import { tournamentList, trackPicker } from './play.js';
 
@@ -27,7 +27,7 @@ export function dashboard() {
   const s = currentSeason();
   const rivals = comIds().map(id => ({ id, d: headToHead(ME, id, S.races.filter(r => r.modeId === m.id), hist()), mmr: S.league.player(m.id, id).mmr }))
     .sort((a, b) => (b.d.races ? b.d.winsB / b.d.races : -1) - (a.d.races ? a.d.winsB / a.d.races : -1) || b.mmr - a.mmr).slice(0, 4);
-  return `<section class="hero"><div class="hero-top"><div class="hero-me">${badge(p.step, 76)}<div><p class="hero-pos">${p.games ? `Platz ${pos} <small>von ${table.length}</small>` : 'Noch ohne Platzierung'}</p><h1><b>${num(p.mmr)}</b> MMR ${p.games ? delta(p.last) : ''}</h1><p>${esc(p.step.label)}${p.games ? `, Unsicherheit ±${num(p.rd)}` : ', noch keine Rennen'}</p></div></div><div class="hero-cta">${modeSelect()}${running ? `<a class="btn primary big" href="#/turnier/${running.id}">${esc(running.name)} fortsetzen</a>` : '<a class="btn primary big" href="#/spielen">Turnier starten</a>'}<button class="btn" data-act="sim-again">COMs simulieren</button></div></div>${progress(p)}${road(m.id)}</section>
+  return `<section class="hero"><div class="hero-top"><div class="hero-me">${badge(p.step, 76)}<div><p class="hero-pos">${p.games ? `Platz ${pos} <small>von ${table.filter(x => x.games).length}</small>` : 'Noch ohne Platzierung'}</p><h1><b>${num(p.mmr)}</b> MMR ${p.games ? delta(p.last) : ''}</h1><p>${esc(p.step.label)}${p.games ? `, Unsicherheit ±${num(p.rd)}` : ', noch keine Rennen'}</p></div></div><div class="hero-cta">${modeSelect()}${running ? `<a class="btn primary big" href="#/turnier/${running.id}">${esc(running.name)} fortsetzen</a>` : '<a class="btn primary big" href="#/spielen">Turnier starten</a>'}<button class="btn" data-act="sim-again">COMs simulieren</button></div></div>${progress(p)}${road(m.id)}</section>
   ${s ? `<a class="season-line" href="#/saison/${s.id}"><strong>${esc(s.name)}</strong> ${seasonProgress(s)}</a>` : ''}
   <div class="stats">${stat('Rennen insgesamt', num(S.races.length), `${num(mine.length)} eingetragen, ${num(sims.length)} simuliert`)}${stat('Meine Siege', num(all.wins), all.races ? `${pct(all.wins / all.races)} meiner Rennen` : '')}${stat('Mein Ø Platz', dec(all.avg), all.races ? `aus ${num(all.races)} Rennen` : '')}${stat('Höchste MMR', num(p.peak), `${esc(p.peakStep.label)} im Modus ${esc(m.name)}`)}${stat('Längste Siegesserie', num(all.streak), all.topGain ? `Bester Zuwachs ${signed(all.topGain.delta)}` : '')}</div>
   <div class="cols wide-left"><section class="panel"><h2>Meine MMR im Modus ${esc(m.name)}</h2>${lineChart([{ name: 'Ich', color: SERIES[0], points: withNow(ME, m.id) }], { height: 290 })}</section>
@@ -35,7 +35,7 @@ export function dashboard() {
   <div class="cols"><div><section class="panel"><h2>Meine letzten Rennen</h2>${mine.length ? raceList(mine.slice(-5).reverse()) : empty('Noch kein Rennen gefahren', 'Starte ein Turnier, spiele das erste Rennen auf der Switch und trage das Ergebnis ein.')}</section>
   <section class="panel"><h2>Stärkste Gegner</h2><table class="data slim"><tbody>${rivals.map(r => `<tr><td>${who(r.id)}</td><td class="n">${num(r.mmr)}</td><td class="n">${r.d.races ? `schlägt dich in ${pct(r.d.winsB / r.d.races)}` : 'noch kein Duell'}</td></tr>`).join('')}</tbody></table></section>
   <section class="panel"><h2>Neueste Simulationen</h2>${sims.length ? raceList(sims.slice(-4).reverse()) : empty('Noch nichts simuliert', 'Lass die COMs gegeneinander fahren, dann entwickelt sich die Liga auch ohne dich.')}</section></div>
-  <section class="panel"><h2>COM-Rangliste</h2>${ladder(S.league.standings(m.id, comIds()))}</section></div>
+  <section class="panel"><h2>COM-Rangliste</h2>${ladder(S.league.standings(m.id, comIds()).slice(0, 12))}<a class="link" href="#/ranglisten">Ganze Rangliste ansehen</a></section></div>
   ${lastT ? `<section class="panel"><h2>Letztes Turnier</h2>${tournamentList([lastT])}</section>` : ''}`;
 }
 /** Verlauf bis heute; ein Saisonreset nach dem letzten Rennen erscheint als letzter Punkt. */
@@ -67,15 +67,15 @@ function rankingRows() {
     return row;
   });
   const [, , get, , base] = COLS.find(c => c[0] === f.key);
-  rows.sort((a, b) => (get(a) - get(b)) * base * f.dir || b.mmr - a.mmr);
+  rows.sort((a, b) => (b.games > 0) - (a.games > 0) || (get(a) - get(b)) * base * f.dir || b.mmr - a.mmr);
   return { f, rows };
 }
 export function rankings() {
   const { f, rows } = rankingRows();
   const sel = (key, label, opts) => `<label class="field inline"><span>${label}</span><select data-change="rank-filter" data-key="${key}">${opts}</select></label>`;
   return `${head('Ranglisten', '<button class="btn" data-act="csv-ranking">Als CSV sichern</button>', f.scope ? '' : 'Die Gesamt-MMR ist der nach Rennen gewichtete Schnitt aller Spielmodi.')}
-  <div class="filters">${sel('scope', 'Wertung', option('', 'Gesamt', f.scope) + activeModes().map(m => option(m.id, m.name, f.scope)).join(''))}${sel('group', 'Fahrer', option('alle', 'Alle zwölf', f.group) + option('coms', 'Nur COMs', f.group))}${sel('key', 'Sortiert nach', COLS.map(c => option(c[0], c[1], f.key)).join(''))}${sel('source', 'Rennen', option('', 'Alle', f.source) + option('manual', 'Eingetragen', f.source) + option('sim', 'Simuliert', f.source))}${S.seasons.length ? sel('seasonId', 'Saison', option('', 'Alle', f.seasonId) + S.seasons.map(s => option(s.id, s.name, f.seasonId)).join('')) : ''}</div>
-  <section class="panel flush"><div class="scroll"><table class="data ranking"><thead><tr><th>Platz</th><th>Fahrer</th><th class="opt">Rang</th>${COLS.map(c => `<th class="n" aria-sort="${f.key === c[0] ? (c[4] * f.dir > 0 ? 'ascending' : 'descending') : 'none'}"><button data-act="rank-sort" data-key="${c[0]}">${c[1]}</button></th>`).join('')}</tr></thead><tbody>${rows.map((r, i) => `<tr class="${r.id === ME ? 'mine' : ''}"><td>${place(i + 1)}</td><td>${who(r.id, { size: 32 })}</td><td class="opt">${rank(r.step)}</td>${COLS.map(c => `<td class="n${f.key === c[0] ? ' sorted' : ''}">${c[3](c[2](r))}</td>`).join('')}</tr>`).join('')}</tbody></table></div></section>
+  <div class="filters">${sel('scope', 'Wertung', option('', 'Gesamt', f.scope) + activeModes().map(m => option(m.id, m.name, f.scope)).join(''))}${sel('group', 'Fahrer', option('alle', 'Alle', f.group) + option('coms', 'Nur COMs', f.group))}${sel('key', 'Sortiert nach', COLS.map(c => option(c[0], c[1], f.key)).join(''))}${sel('source', 'Rennen', option('', 'Alle', f.source) + option('manual', 'Eingetragen', f.source) + option('sim', 'Simuliert', f.source))}${S.seasons.length ? sel('seasonId', 'Saison', option('', 'Alle', f.seasonId) + S.seasons.map(s => option(s.id, s.name, f.seasonId)).join('')) : ''}</div>
+  <section class="panel flush"><div class="scroll"><table class="data ranking"><thead><tr><th>Platz</th><th>Fahrer</th><th class="opt">Rang</th>${COLS.map(c => `<th class="n" aria-sort="${f.key === c[0] ? (c[4] * f.dir > 0 ? 'ascending' : 'descending') : 'none'}"><button data-act="rank-sort" data-key="${c[0]}">${c[1]}</button></th>`).join('')}</tr></thead><tbody>${rows.map((r, i) => `<tr class="${r.id === ME ? 'mine' : ''}${r.games ? '' : ' dim'}"><td>${r.games ? place(i + 1) : '–'}</td><td>${who(r.id, { size: 32 })}</td><td class="opt">${rank(r.step)}</td>${COLS.map(c => `<td class="n${f.key === c[0] ? ' sorted' : ''}">${c[3](c[2](r))}</td>`).join('')}</tr>`).join('')}</tbody></table></div></section>
   ${f.source ? '<p class="muted">Siege, Plätze, Punkte und Zuwachs zählen nur die gewählten Rennen. Die MMR selbst entsteht immer aus allen.</p>' : ''}`;
 }
 act('rank-filter', el => { U.rank[el.dataset.key] = el.value; if (el.dataset.key === 'key') U.rank.dir = 1; render(); });
@@ -87,12 +87,15 @@ act('csv-ranking', () => {
 
 // ---------- COMs ----------
 export function comsPage() {
-  const m = selectedMode();
-  return `${head('COMs', modeSelect(), 'Elf feste Ligafahrer. Alle sind mit derselben MMR gestartet und unterscheiden sich nur durch ihre Ergebnisse.')}<div class="cards">${S.league.standings(m.id, comIds()).map((p, i) => {
-    const s = playerStats(p.id, S.races.filter(r => r.modeId === m.id), hist());
-    return `<a class="card" href="#/spieler/${p.id}"><div class="card-top">${helmet(player(p.id), 60)}<div><h2>${esc(nameOf(p.id))}</h2>${rank(p.step)}</div><span class="card-pos">${i + 1}</span></div><dl><div><dt>MMR</dt><dd>${num(p.mmr)}</dd></div><div><dt>Siege</dt><dd>${s.wins}</dd></div><div><dt>Ø Platz</dt><dd>${dec(s.avg)}</dd></div><div><dt>Rennen</dt><dd>${num(s.races)}</dd></div></dl><p>Fährt gern ${player(p.id).prefs.favorites.slice(0, 2).map(t => esc(track(t).name)).join(' und ')}</p></a>`;
-  }).join('')}</div>`;
+  const m = selectedMode(), q = (U.comQuery ?? '').toLowerCase();
+  const races = S.races.filter(r => r.modeId === m.id);
+  const list = S.league.standings(m.id, comIds()).map((p, i) => ({ p, i })).filter(({ p }) => nameOf(p.id).toLowerCase().includes(q));
+  return `${head('COMs', modeSelect(), `Alle ${comIds().length} Figuren aus Mario Kart 8 Deluxe. Jede startet mit derselben MMR, Unterschiede entstehen nur durch Ergebnisse.`)}<div class="search"><input id="com-q" type="search" placeholder="Figur suchen" aria-label="Figur suchen" value="${esc(U.comQuery ?? '')}" data-input="com-q"></div>${list.length ? `<div class="cards">${list.map(({ p, i }) => {
+    const s = playerStats(p.id, races, hist());
+    return `<a class="card" href="#/spieler/${p.id}"><div class="card-top">${avatar(player(p.id), 56)}<div><h2>${esc(nameOf(p.id))}</h2>${rank(p.step)}</div><span class="card-pos">${p.games ? i + 1 : ''}</span></div><dl><div><dt>MMR</dt><dd>${num(p.mmr)}</dd></div><div><dt>Siege</dt><dd>${s.wins}</dd></div><div><dt>Ø Platz</dt><dd>${dec(s.avg)}</dd></div><div><dt>Rennen</dt><dd>${num(s.races)}</dd></div></dl><p>Fährt gern ${player(p.id).prefs.favorites.slice(0, 2).map(t => esc(track(t).name)).join(' und ')}</p></a>`;
+  }).join('')}</div>` : empty('Keine Figur gefunden', 'Prüfe die Schreibweise oder leere die Suche.')}`;
 }
+act('com-q', el => { U.comQuery = el.value; render(); });
 
 // ---------- Profil ----------
 const spread = places => {
@@ -121,7 +124,7 @@ export function profile(id) {
   if (mine.length >= 20) facts.push(Math.abs(early - late) < 0.3 ? 'Der Ø Platz ist in beiden Hälften der Karriere etwa gleich.' : late < early ? `Verbessert: Ø Platz ${dec(early)} in der ersten, ${dec(late)} in der zweiten Hälfte.` : `Verschlechtert: Ø Platz ${dec(early)} in der ersten, ${dec(late)} in der zweiten Hälfte.`);
   if (all.upset) facts.push(`Beste Leistung: Platz ${all.upset.pos} statt erwartet ${dec(all.upset.expected)} auf ${track(all.upset.race.trackId).full}.`);
   const tl = (list, none) => (list.length ? `<table class="data slim"><tbody>${list.map(t => `<tr><td>${trackName(t.trackId)}</td><td class="n">Ø ${dec(t.avg)}</td><td class="n">${t.n} Rennen</td></tr>`).join('')}</tbody></table>` : `<p class="muted">${none}</p>`);
-  return `<header class="page-head profile-head">${helmet(p, 92)}<div><h1>${esc(p.name)}</h1><p>Platz ${pos} im Modus ${esc(m.name)}</p></div><div class="page-tools">${modeSelect()}<button class="btn" data-act="edit-player" data-id="${id}">${p.com ? 'Figur ändern' : 'Profil bearbeiten'}</button><a class="btn" href="#/statistiken/vergleich/${id}">Vergleichen</a></div></header>
+  return `<header class="page-head profile-head">${avatar(p, 92)}<div><h1>${esc(p.name)}</h1><p>${now.games ? `Platz ${pos}` : 'Noch nicht gefahren'} im Modus ${esc(m.name)}</p></div><div class="page-tools">${modeSelect()}${p.com ? '' : '<button class="btn" data-act="edit-me">Profil bearbeiten</button>'}<a class="btn" href="#/statistiken/vergleich/${id}">Vergleichen</a></div></header>
   <section class="hero slim"><div class="hero-me">${badge(now.step, 64)}<div><h2><b>${num(now.mmr)}</b> MMR ${now.games ? delta(now.last) : ''}</h2><p>${esc(now.step.label)}, Unsicherheit ±${num(now.rd)}</p></div></div>${progress(now)}</section>
   <div class="stats">${stat('Rennen', num(s.races), `${num(s.manual)} eingetragen, ${num(s.sim)} simuliert`)}${stat('Turniere', num(s.tournaments.size))}${stat('Siege', num(s.wins), s.races ? pct(s.wins / s.races) : '')}${stat('Podiumsplätze', num(s.podiums), s.races ? pct(s.podiums / s.races) : '')}${stat('Ø Platz', dec(s.avg))}${stat('MMR-Rekord', num(now.peak), esc(now.peakStep.label))}</div>
   <section class="panel"><h2>MMR-Verlauf</h2>${lineChart([{ name: p.name, color: SERIES[0], points: withNow(id, m.id) }])}</section>
@@ -137,16 +140,13 @@ export const records = s => {
   if (!s.races) return '<p class="muted">Rekorde entstehen mit dem ersten Rennen.</p>';
   return `<ul class="facts records">${item('Höchste MMR', num(s.peak.mmr), s.peak.race)}${item('Niedrigste MMR', num(s.low.mmr), s.low.race)}${item('Größter Zuwachs', signed(s.topGain.delta), s.topGain.race)}${item('Größter Verlust', signed(s.topLoss.delta), s.topLoss.race)}${item('Längste Siegesserie', num(s.streak))}${item('Längste Podiumsserie', num(s.podiumStreak))}${item('Bester Platz', `${s.best}.`)}${item('Häufigster Platz', `${s.mode}.`)}</ul>`;
 };
-act('edit-player', el => {
-  const p = player(el.dataset.id);
-  const names = gameOf(selectedMode()).roster;
-  dialog(`<form data-submit="save-player" data-id="${p.id}"><h2>${p.com ? 'Figur ändern' : 'Profil bearbeiten'}</h2>${p.com ? `<p>Der Fahrer behält MMR, Ergebnisse und Lieblingsstrecken, nur Name und Helm wechseln.</p><label class="field"><span>Figur</span><select name="name">${names.map(n => option(n, n, p.name)).join('')}</select></label>` : `<label class="field"><span>Name</span><input name="name" maxlength="24" required value="${esc(p.name)}"></label>`}
-  <div class="row"><label class="field"><span>Helmfarbe</span><input type="color" name="base" value="${esc(p.helmet.base)}"></label><label class="field"><span>Musterfarbe</span><input type="color" name="stripe" value="${esc(p.helmet.stripe)}"></label><label class="field"><span>Muster</span><select name="pattern">${patternNames.map(n => option(n, { mitte: 'Streifen', krone: 'Krone', punkte: 'Punkte', schild: 'Schild', zacken: 'Zacken', karo: 'Karo' }[n], p.helmet.pattern)).join('')}</select></label></div>
-  <div class="actions"><button class="btn primary">Speichern</button><button type="button" class="btn" data-act="close">Abbrechen</button></div></form>`, 'small');
+act('edit-me', () => {
+  const p = player(ME), [color, accent] = p.colors ?? [p.helmet.base, p.helmet.stripe];
+  dialog(`<form data-submit="save-me"><h2>Profil bearbeiten</h2><label class="field"><span>Name</span><input name="name" maxlength="24" required value="${esc(p.name)}"></label><div class="row"><label class="field"><span>Profilfarbe</span><input type="color" name="color" value="${esc(color)}"></label><label class="field"><span>Ringfarbe</span><input type="color" name="accent" value="${esc(accent)}"></label></div><div class="actions"><button class="btn primary">Profil speichern</button><button type="button" class="btn" data-act="close">Abbrechen</button></div></form>`, 'small');
 });
-act('save-player', async f => {
+act('save-me', async f => {
   const e = f.elements;
-  await store.savePlayer(f.dataset.id, { name: e.name.value, helmet: { base: e.base.value, stripe: e.stripe.value, pattern: e.pattern.value } });
+  await store.savePlayer(ME, { name: e.name.value, colors: [e.color.value, e.accent.value] });
   closeDialog(); render();
 });
 act('edit-favs', el => {
@@ -204,7 +204,7 @@ export function seasonPage(id) {
         : tab === 'turniere' ? `<section class="panel">${tours.length ? tournamentList(tours.slice(0, U.limit)) : '<p class="muted">In dieser Saison gab es nur Einzelrennen.</p>'}${tours.length > U.limit ? '<button class="btn" data-act="more">Mehr zeigen</button>' : ''}</section>`
           : `<section class="panel">${raceList(races.slice(-U.limit).reverse())}${races.length > U.limit ? '<button class="btn" data-act="more">Mehr zeigen</button>' : ''}</section>`);
   }
-  return `${head(s.name, tools, `${seasonProgress(s)}. ${resetText(s.keep)}.`)}${rows.length ? `<section class="podium-line"><div>${helmet(player(rows[0].id), 72)}</div><div><p>${s.endedAt ? 'Gesamtsieger' : 'Führt die Saison an'}</p><h2>${esc(nameOf(rows[0].id))}</h2></div></section>` : ''}${body}`;
+  return `${head(s.name, tools, `${seasonProgress(s)}. ${resetText(s.keep)}.`)}${rows.length ? `<section class="podium-line"><div>${avatar(player(rows[0].id), 72)}</div><div><p>${s.endedAt ? 'Gesamtsieger' : 'Führt die Saison an'}</p><h2>${esc(nameOf(rows[0].id))}</h2></div></section>` : ''}${body}`;
 }
 act('season-mode', el => { U.seasonMode = el.value; render(); });
 act('end-season', async el => {

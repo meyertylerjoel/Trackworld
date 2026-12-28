@@ -3,11 +3,12 @@ import * as store from '../store.js';
 import { S, activeTournament, comIds, mode, player, racesOf, tournament } from '../store.js';
 import { ME } from '../data/defaults.js';
 import { cupOf, gameOf, poolOf, track } from '../data/games.js';
+import { shuffle } from '../core/random.js';
 import { tally } from '../core/voting.js';
 import { standingsOf, playerStats } from '../core/stats.js';
 import { $, $$, act, closeDialog, confirmDialog, csv, dateTime, dec, delta, dialog, esc, num, pct, reducedMotion, signed, toast, wait } from './dom.js';
 import { U, go, render, selectedMode } from './state.js';
-import { empty, head, helmet, modeSelect, nameOf, option, place, resultTable, sourceTag, tabs, trackName, voteBoard, who } from './parts.js';
+import { empty, head, avatar, modeSelect, nameOf, option, place, resultTable, sourceTag, tabs, trackName, voteBoard, who } from './parts.js';
 
 const itemText = m => {
   const items = gameOf(m).items;
@@ -20,22 +21,35 @@ const itemText = m => {
 export const rulesHtml = m => `<dl class="rules"><div><dt>Items</dt><dd>${esc(itemText(m))}</dd></div><div><dt>Strecken</dt><dd>${m.tracks ? `${m.tracks.length} ausgewählte` : `Alle ${poolOf(m).length}`}</dd></div><div><dt>Punkte</dt><dd>${m.points.join(', ')}</dd></div><div><dt>MMR</dt><dd>Eigene Rangliste für diesen Modus${m.mmr ? ', angepasste Regeln' : ''}</dd></div></dl>`;
 
 // ---------- Teilnehmerauswahl ----------
+const lastOpponents = () => S.tournaments.filter(t => t.source === 'manual').at(-1)?.participants.slice(1);
 const setup = key => {
   const m = selectedMode();
   U.setup ??= {};
-  const max = key === 'play' ? m.participants - 1 : Math.min(11, m.participants);
-  const s = U.setup[key];
-  if (!s || s.modeId !== m.id) U.setup[key] = { modeId: m.id, coms: comIds().slice(0, max), races: m.races, count: 12, unit: 'race', tracks: null, aliases: s?.aliases ?? {} };
+  if (U.setup[key]?.modeId !== m.id) {
+    const coms = key === 'sim' ? comIds() : (lastOpponents() ?? comIds()).slice(0, m.participants - 1);
+    U.setup[key] = { modeId: m.id, coms, size: m.participants, races: m.races, count: 12, unit: 'race', tracks: null };
+  }
   return U.setup[key];
 };
-const comPicker = (key, sel) => `<fieldset class="com-picker"><legend>${key === 'play' ? 'COM-Gegner' : 'Teilnehmende COMs'} <small>${sel.length} von ${comIds().length}</small></legend><div class="chips">${comIds().map(id => `<button type="button" class="chip" aria-pressed="${sel.includes(id)}" data-act="toggle-com" data-key="${key}" data-id="${id}">${helmet(player(id), 28)}${esc(nameOf(id))}</button>`).join('')}</div><button type="button" class="link" data-act="all-coms" data-key="${key}">${sel.length ? 'Alle abwählen' : 'Alle auswählen'}</button></fieldset>`;
+const comChips = sel => comIds().map(id => `<button type="button" class="chip" aria-pressed="${sel.includes(id)}" data-act="toggle-com" data-id="${id}">${avatar(player(id), 28)}${esc(nameOf(id))}</button>`).join('');
+/** key: 'play' (höchstens max Gegner), 'sim' (beliebig viele) oder 'swap' (Dialog im laufenden Turnier) */
+const comPicker = (key, sel, max) => `<fieldset class="com-picker" data-key="${key}"><legend>${key === 'sim' ? 'Wer fährt mit?' : 'Deine Gegner'} <small>${sel.length} von ${max}</small></legend><div class="picker-tools">${key === 'sim' ? '' : `<button type="button" class="link" data-act="random-coms">${max} zufällige</button>`}${key !== 'sim' || sel.length ? '<button type="button" class="link" data-act="no-coms">Alle abwählen</button>' : ''}${key === 'sim' ? '<button type="button" class="link" data-act="all-coms">Alle auswählen</button>' : ''}</div><div class="chips">${comChips(sel)}</div></fieldset>`;
+const maxOpponents = m => m.participants - 1;
 
+const picked = el => {
+  const { key } = el.closest('.com-picker').dataset;
+  return key === 'swap'
+    ? { get: () => U.swap.coms, set: v => { U.swap.coms = v; drawSwap(); }, max: 11 }
+    : { get: () => setup(key).coms, set: v => { setup(key).coms = v; render(); }, max: key === 'sim' ? comIds().length : maxOpponents(selectedMode()) };
+};
 act('toggle-com', el => {
-  const s = setup(el.dataset.key), id = el.dataset.id;
-  s.coms = s.coms.includes(id) ? s.coms.filter(x => x !== id) : comIds().filter(x => s.coms.includes(x) || x === id);
-  render();
+  const p = picked(el), sel = p.get(), { id } = el.dataset;
+  if (!sel.includes(id) && sel.length >= p.max) return toast(`Mehr als ${p.max} Gegner passen nicht ins Rennen. Nimm zuerst jemanden heraus.`, true);
+  p.set(sel.includes(id) ? sel.filter(x => x !== id) : comIds().filter(x => sel.includes(x) || x === id));
 });
-act('all-coms', el => { const s = setup(el.dataset.key); s.coms = s.coms.length ? [] : comIds(); render(); });
+act('no-coms', el => picked(el).set([]));
+act('all-coms', el => picked(el).set(comIds()));
+act('random-coms', el => { const p = picked(el), hit = new Set(shuffle(comIds(), Math.random).slice(0, p.max)); p.set(comIds().filter(id => hit.has(id))); });
 
 export function playPage() {
   const tab = U.tab.play ?? 'turnier';
@@ -48,52 +62,38 @@ function setupPage() {
     const done = racesOf(running.id).length;
     return `<section class="panel lead"><h2>${esc(running.name)} läuft noch</h2><p>${esc(mode(running.modeId).name)}, ${done} von ${running.races} Rennen gefahren. Starte danach ein neues.</p><a class="btn primary" href="#/turnier/${running.id}">Turnier fortsetzen</a></section>`;
   }
-  const m = selectedMode(), s = setup('play');
-  const renamed = s.coms.filter(id => s.aliases[id] && s.aliases[id] !== nameOf(id)).length;
-  return `<div class="cols"><section class="panel">${comPicker('play', s.coms)}
-    <div class="note"><h3>Andere Figuren im Rennen?</h3><p>Im VS-Modus lost Mario Kart 8 Deluxe die COM-Figuren aus. Ordne sie hier deinen Ligafahrern zu, dann zeigt die Ergebniseingabe beide Namen.</p><button class="btn" data-act="aliases" data-id="">${renamed ? `${renamed} Figuren zugeordnet, ändern` : 'Figuren zuordnen'}</button></div></section>
+  const m = selectedMode(), s = setup('play'), max = maxOpponents(m);
+  s.coms = s.coms.slice(0, max);
+  return `<div class="cols wide-left"><section class="panel">${comPicker('play', s.coms, max)}<p class="muted">Im VS-Modus lost Mario Kart 8 Deluxe die Gegner aus. Wenn du sie erst im ersten Rennen siehst, starte einfach und passe sie danach über „Gegner ändern“ an.</p></section>
     <section class="panel"><h2>Regeln: ${esc(m.name)}</h2>${rulesHtml(m)}<label class="field"><span>Rennen im Turnier</span><input type="number" min="1" max="96" value="${s.races}" data-change="set-races"></label><button class="btn primary big" data-act="start"${s.coms.length ? '' : ' disabled'}>Turnier mit ${s.coms.length + 1} Fahrern starten</button><a class="link" href="#/einstellungen">Spielmodus anpassen</a></section></div>`;
 }
 act('set-races', el => { setup('play').races = Number(el.value); });
 act('start', async () => {
   const s = setup('play');
-  const t = await store.createTournament({ modeId: s.modeId, coms: s.coms, races: s.races, aliases: Object.fromEntries(s.coms.filter(id => s.aliases[id]).map(id => [id, s.aliases[id]])) });
+  const t = await store.createTournament({ modeId: s.modeId, coms: s.coms, races: s.races });
   U.setup.play = null;
   go(`#/turnier/${t.id}`);
 });
 
-// ---------- Figuren-Zuordnung ----------
-act('aliases', el => {
+// ---------- Gegner im laufenden Turnier ändern ----------
+act('swap', el => {
   const t = tournament(el.dataset.id);
-  const coms = t ? t.participants.slice(1) : setup('play').coms;
-  const roster = gameOf(t ? mode(t.modeId) : selectedMode()).roster;
-  let current = { ...(t ? t.aliases : setup('play').aliases) };
-  const chosen = new Set(coms.map(id => current[id]).filter(Boolean));
-  const d = dialog(`<h2>Figuren zuordnen</h2><p>Tippe die ${coms.length} COM-Figuren an, die du im Spiel siehst. Ligafahrer mit gleichem Namen fahren als sie selbst, die übrigen werden der Reihe nach verteilt.</p><div class="chips roster">${roster.map(n => `<button type="button" class="chip" data-name="${esc(n)}">${esc(n)}</button>`).join('')}</div><div class="alias-list"></div><div class="actions"><button class="btn primary" data-ok>Zuordnung speichern</button><button class="btn" data-clear>Zurücksetzen</button><button class="btn" data-act="close">Abbrechen</button></div>`);
-  const assign = () => {
-    current = {};
-    const names = [...chosen], free = [];
-    for (const id of coms) if (names.includes(nameOf(id))) names.splice(names.indexOf(nameOf(id)), 1); else free.push(id);
-    names.forEach((n, i) => { if (free[i]) current[free[i]] = n; });
-  };
-  const draw = () => {
-    for (const b of $$('[data-name]', d)) b.setAttribute('aria-pressed', chosen.has(b.dataset.name));
-    $('.alias-list', d).innerHTML = coms.map(id => `<span>${who(id, { size: 24, link: false, sub: `als ${current[id] ?? nameOf(id)}` })}</span>`).join('');
-  };
-  $('.roster', d).onclick = e => {
-    const n = e.target.closest('[data-name]')?.dataset.name;
-    if (!n) return;
-    if (chosen.has(n)) chosen.delete(n); else if (chosen.size < coms.length) chosen.add(n); else return toast(`Du hast schon ${coms.length} Figuren gewählt.`, true);
-    assign(); draw();
-  };
-  $('[data-clear]', d).onclick = () => { chosen.clear(); assign(); draw(); };
-  $('[data-ok]', d).onclick = async () => {
-    try {
-      if (t) await store.setAliases(t.id, current); else setup('play').aliases = current;
-      closeDialog(); render();
-    } catch (e) { toast(e.message, true); }
-  };
-  draw();
+  U.swap = { id: t.id, coms: t.participants.slice(1) };
+  dialog('<h2>Gegner ändern</h2><p>Wähle die Figuren, die du im Spiel siehst. Die Änderung gilt ab dem nächsten Ergebnis, gefahrene Rennen bleiben unverändert.</p><div class="swap"></div><div class="actions"><button class="btn primary" data-act="swap-save"></button><button class="btn" data-act="close">Abbrechen</button></div>', 'large');
+  drawSwap();
+});
+function drawSwap() {
+  const { id, coms } = U.swap, t = tournament(id), need = t.pending.drawn !== null ? t.participants.length - 1 : null;
+  $('dialog .swap').innerHTML = comPicker('swap', coms, need ?? 11);
+  const btn = $('dialog [data-act="swap-save"]');
+  btn.disabled = need ? coms.length !== need : !coms.length;
+  btn.textContent = need && coms.length !== need ? `Wähle genau ${need} Gegner` : `Mit diesen ${coms.length} Gegnern weiterfahren`;
+}
+act('swap-save', async () => {
+  await store.setOpponents(U.swap.id, U.swap.coms);
+  U.entry = null;
+  closeDialog();
+  render();
 });
 
 // ---------- Turnierablauf ----------
@@ -111,7 +111,7 @@ export function tournamentPage(id) {
   return header(t, races, `Rennen ${no} von ${t.races}`) + `<div class="cols wide-left"><div>${stage}</div>${aside(t, races)}</div>`;
 }
 
-const header = (t, races, title) => `<header class="page-head race-head"><div><h1>${esc(title)}</h1><p>${esc(t.name)}, ${esc(mode(t.modeId).name)}</p></div><div class="page-tools"><button class="btn" data-act="aliases" data-id="${t.id}">Figuren zuordnen</button><button class="btn" data-act="stop" data-id="${t.id}">Turnier beenden</button></div></header>
+const header = (t, races, title) => `<header class="page-head race-head"><div><h1>${esc(title)}</h1><p>${esc(t.name)}, ${esc(mode(t.modeId).name)}</p></div><div class="page-tools"><button class="btn" data-act="swap" data-id="${t.id}">Gegner ändern</button><button class="btn" data-act="stop" data-id="${t.id}">Turnier beenden</button></div></header>
   <ol class="pips" aria-label="Meine Platzierungen">${Array.from({ length: t.races }, (_, i) => { const p = races[i]?.results.find(r => r.p === ME)?.pos; return `<li class="${p ? 'done' : i === races.length ? 'now' : ''}"${p ? ` title="Rennen ${i + 1}: Platz ${p}"` : ''}>${p ?? ''}</li>`; }).join('')}</ol>`;
 
 function aside(t, races) {
@@ -191,7 +191,7 @@ function entryInner() {
   const { ids, order, aliases } = U.entry;
   const rest = ids.filter(id => !order.includes(id));
   const sub = id => (aliases[id] ? `als ${aliases[id]}` : '');
-  return `${rest.length ? `<p class="hint">Tippe die Fahrer in der Reihenfolge an, in der sie ins Ziel kamen. Nächster Platz: <b>${order.length + 1}</b></p><div class="chips entry-pool">${rest.map(id => `<button class="chip${id === ME ? ' me' : ''}" data-act="entry-add" data-id="${id}">${helmet(player(id), 30)}<span>${esc(nameOf(id))}${sub(id) ? `<small>${esc(sub(id))}</small>` : ''}</span></button>`).join('')}</div>` : '<p class="hint">Alle Plätze sind vergeben. Ziehe eine Zeile oder ändere ihren Platz, falls etwas nicht stimmt.</p>'}
+  return `${rest.length ? `<p class="hint">Tippe die Fahrer in der Reihenfolge an, in der sie ins Ziel kamen. Nächster Platz: <b>${order.length + 1}</b></p><div class="chips entry-pool">${rest.map(id => `<button class="chip${id === ME ? ' me' : ''}" data-act="entry-add" data-id="${id}">${avatar(player(id), 30)}<span>${esc(nameOf(id))}${sub(id) ? `<small>${esc(sub(id))}</small>` : ''}</span></button>`).join('')}</div>` : '<p class="hint">Alle Plätze sind vergeben. Ziehe eine Zeile oder ändere ihren Platz, falls etwas nicht stimmt.</p>'}
     <ol class="entry-list">${order.map((id, i) => `<li data-pid="${id}" class="${id === ME ? 'mine' : ''}"><span class="grip" aria-hidden="true"></span><select aria-label="Platz von ${esc(nameOf(id))}" data-change="entry-move" data-id="${id}">${order.map((_, k) => option(k, `${k + 1}.`, i)).join('')}</select>${who(id, { size: 30, link: false, sub: sub(id) })}<button class="icon" data-act="entry-remove" data-id="${id}" aria-label="${esc(nameOf(id))} aus der Liste nehmen">×</button></li>`).join('')}</ol>${order.length ? '<button class="link" data-act="entry-clear">Eingabe leeren</button>' : ''}`;
 }
 function redrawEntry() {
@@ -261,7 +261,7 @@ act('stop', async el => {
 export function finalTable(rows) {
   return `<div class="scroll"><table class="data"><thead><tr><th></th><th>Fahrer</th><th class="n">Punkte</th><th class="n">Ø Platz</th><th class="n opt">Siege</th><th class="n opt">Top 3</th><th class="n opt">Bestes</th><th class="n opt">Schlechtestes</th><th class="n">MMR</th></tr></thead><tbody>${rows.map((r, i) => `<tr class="${r.id === ME ? 'mine' : ''}"><td>${place(i + 1)}</td><td>${who(r.id)}</td><td class="n"><b>${r.points}</b></td><td class="n">${dec(r.avg)}</td><td class="n opt">${r.wins}</td><td class="n opt">${r.podiums}</td><td class="n opt">${r.best.pos}.</td><td class="n opt">${r.worst.pos}.</td><td class="n">${num(r.after)} ${delta(r.delta)}</td></tr>`).join('')}</tbody></table></div>`;
 }
-const podium = rows => `<div class="podium">${[1, 0, 2].filter(i => rows[i]).map(i => `<div class="step s${i + 1}">${helmet(player(rows[i].id), i ? 52 : 68)}<strong>${esc(nameOf(rows[i].id))}</strong><span>${rows[i].points} Punkte</span><b>${i + 1}</b></div>`).join('')}</div>`;
+const podium = rows => `<div class="podium">${[1, 0, 2].filter(i => rows[i]).map(i => `<div class="step s${i + 1}">${avatar(player(rows[i].id), i ? 52 : 68)}<strong>${esc(nameOf(rows[i].id))}</strong><span>${rows[i].points} Punkte</span><b>${i + 1}</b></div>`).join('')}</div>`;
 
 function summary(t, races) {
   if (!races.length) return empty('Dieses Turnier hat keine Rennen mehr', 'Alle Rennen wurden gelöscht.', `<button class="btn danger" data-act="del-tournament" data-id="${t.id}">Turnier löschen</button>`);
@@ -273,7 +273,7 @@ function summary(t, races) {
     ${podium(rows)}<div class="cols wide-left"><section class="panel"><h2>Endstand</h2>${finalTable(rows)}</section><aside class="panel"><h2>Höhepunkte</h2><ul class="facts">
       <li><span>Größter MMR-Gewinn</span>${who(byGain[0].id, { size: 26 })}<small>${signed(byGain[0].delta)} MMR</small></li><li><span>Größter MMR-Verlust</span>${who(byGain.at(-1).id, { size: 26 })}<small>${signed(byGain.at(-1).delta)} MMR</small></li>
       ${line('Beste Einzelleistung', perf[0])}${line('Schwächste Einzelleistung', perf.at(-1))}</ul></aside></div>
-    <section class="panel"><h2>Rennen</h2><div class="scroll"><table class="data grid-table"><thead><tr><th>Rennen</th><th>Strecke</th>${rows.map(r => `<th title="${esc(nameOf(r.id))}">${helmet(player(r.id), 24)}</th>`).join('')}</tr></thead><tbody>${races.map((r, i) => `<tr><td><a href="#/rennen/${r.id}">${i + 1}</a></td><td>${trackName(r.trackId)}</td>${rows.map(x => { const p = r.results.find(y => y.p === x.id)?.pos; return `<td class="${p <= 3 ? `pos p${p}` : ''}">${p ?? ''}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div></section>
+    <section class="panel"><h2>Rennen</h2><div class="scroll"><table class="data grid-table"><thead><tr><th>Rennen</th><th>Strecke</th>${rows.map(r => `<th title="${esc(nameOf(r.id))}">${avatar(player(r.id), 24)}</th>`).join('')}</tr></thead><tbody>${races.map((r, i) => `<tr><td><a href="#/rennen/${r.id}">${i + 1}</a></td><td>${trackName(r.trackId)}</td>${rows.map(x => { const p = r.results.find(y => y.p === x.id)?.pos; return `<td class="${p <= 3 ? `pos p${p}` : ''}">${p ?? ''}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div></section>
     ${t.source === 'manual' && !activeTournament() ? '<div class="actions"><a class="btn primary big" href="#/spielen">Nächstes Turnier starten</a></div>' : ''}`;
 }
 act('csv-tournament', el => {
@@ -299,21 +299,23 @@ function simPage() {
   const m = selectedMode(), s = setup('sim');
   const pool = poolOf(m), tracks = s.tracks ?? pool;
   const total = s.count * (s.unit === 'tournament' ? m.races : 1);
-  return `<div class="cols"><section class="panel">${comPicker('sim', s.coms)}<div class="field"><span>Strecken</span><button class="btn" data-act="sim-tracks">${tracks.length === pool.length ? `Alle ${pool.length} Strecken` : `${tracks.length} von ${pool.length} Strecken`}</button></div></section>
+  return `<div class="cols"><section class="panel">${comPicker('sim', s.coms, comIds().length)}<div class="field"><span>Strecken</span><button class="btn" data-act="sim-tracks">${tracks.length === pool.length ? `Alle ${pool.length} Strecken` : `${tracks.length} von ${pool.length} Strecken`}</button></div></section>
   <section class="panel"><h2>Umfang</h2><div class="seg" role="group" aria-label="Art der Simulation"><button aria-pressed="${s.unit === 'race'}" data-act="sim-unit" data-id="race">Einzelrennen</button><button aria-pressed="${s.unit === 'tournament'}" data-act="sim-unit" data-id="tournament">Ganze Turniere</button></div>
     <div class="chips">${COUNTS.map(n => `<button class="chip" aria-pressed="${s.count === n}" data-act="sim-count" data-n="${n}">${n}</button>`).join('')}</div><label class="field"><span>Eigene Anzahl</span><input type="number" min="1" max="5000" value="${s.count}" data-change="sim-custom"></label>
-    <p class="muted">${s.unit === 'tournament' ? `${num(s.count)} Turnier${s.count === 1 ? '' : 'e'} zu je ${m.races} Rennen, zusammen ${num(total)} Rennen.` : `${num(total)} Rennen ohne Turnierwertung.`} Vor jedem Rennen stimmen die COMs über die Strecke ab. Die Ergebnisse zählen für Rangliste und Statistik.</p>
+    <label class="field"><span>Fahrer pro Rennen</span><input type="number" min="2" max="12" value="${s.size}" data-change="sim-size"></label>
+    <p class="muted">${s.coms.length > s.size ? `Aus deinen ${s.coms.length} COMs treten je ${s.unit === 'tournament' ? 'Turnier' : 'Rennen'} ${s.size} an, reihum ausgelost, damit alle gleich oft fahren. ` : ''}${s.unit === 'tournament' ? `${num(s.count)} Turnier${s.count === 1 ? '' : 'e'} zu je ${m.races} Rennen, zusammen ${num(total)} Rennen.` : `${num(total)} Rennen ohne Turnierwertung.`} Vor jedem Rennen stimmen die COMs über die Strecke ab. Die Ergebnisse zählen für Rangliste und Statistik.</p>
     <button class="btn primary big" data-act="simulate"${s.coms.length > 1 ? '' : ' disabled'}>${num(total)} Rennen simulieren</button><a class="link" href="#/verlauf/simulationen">Bisherige Simulationen ansehen</a></section></div>`;
 }
 act('sim-unit', el => { const s = setup('sim'); s.unit = el.dataset.id; if (s.unit === 'tournament' && s.count === 12) s.count = 1; render(); });
 act('sim-count', el => { setup('sim').count = Number(el.dataset.n); render(); });
 act('sim-custom', el => { setup('sim').count = Math.floor(Number(el.value)); render(); });
+act('sim-size', el => { setup('sim').size = Math.floor(Number(el.value)); render(); });
 act('simulate', async el => {
   const s = setup('sim');
   el.textContent = 'Simulation läuft …';
   await wait(30);
   try {
-    const batch = await store.simulate({ modeId: s.modeId, coms: s.coms, count: s.count, unit: s.unit, tracks: s.tracks ?? poolOf(mode(s.modeId)) });
+    const batch = await store.simulate({ modeId: s.modeId, coms: s.coms, size: s.size, count: s.count, unit: s.unit, tracks: s.tracks ?? poolOf(mode(s.modeId)) });
     go(`#/simulation/${batch}`);
   } catch (e) { render(); throw e; }
 });

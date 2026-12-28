@@ -16,20 +16,22 @@ const FORMAT = 'kart-liga-v1';
 export const { inArtifact } = db;
 export const uid = () => crypto.randomUUID();
 
-export const S = { players: [], modes: [], seasons: [], tournaments: [], races: [], settings: null, league: null };
+export const S = { players: [], modes: [], seasons: [], tournaments: [], races: [], open: [], settings: null, league: null };
+// `S.races` sind alle gewerteten Rennen. Die Rennen des laufenden Turniers liegen in `S.open`: MMR gibt es erst nach dem Turnier.
 
 const byId = (list, id) => list.find(x => x.id === id);
 export const player = id => byId(S.players, id);
 export const mode = id => byId(S.modes, id);
 export const tournament = id => byId(S.tournaments, id);
 export const season = id => byId(S.seasons, id);
-export const race = id => byId(S.races, id);
+export const allRaces = () => [...S.races, ...S.open];
+export const race = id => byId(S.races, id) ?? byId(S.open, id);
 export const comIds = () => S.players.filter(p => p.id !== ME && !p.former).map(p => p.id);
 /** Alle, die aktuell mitfahren: ich und die COMs, ohne ausgeschiedene */
 export const activeIds = () => [ME, ...comIds()];
 export const playerIds = () => S.players.map(p => p.id);
 export const activeModes = () => S.modes.filter(m => !m.archived);
-export const racesOf = tournamentId => S.races.filter(r => r.tournamentId === tournamentId);
+export const racesOf = tournamentId => allRaces().filter(r => r.tournamentId === tournamentId);
 export const activeTournament = () => S.tournaments.find(t => t.status === 'active');
 export const currentSeason = () => S.seasons.find(s => !s.endedAt);
 
@@ -55,7 +57,10 @@ async function load() {
   S.modes = d.modes.sort((a, b) => a.order - b.order);
   S.seasons = d.seasons.sort((a, b) => a.no - b.no);
   S.tournaments = d.tournaments.sort((a, b) => a.createdAt - b.createdAt);
-  S.races = d.races.sort((a, b) => a.seq - b.seq);
+  const running = activeTournament()?.id;
+  d.races.sort((a, b) => a.seq - b.seq);
+  S.races = running ? d.races.filter(r => r.tournamentId !== running) : d.races;
+  S.open = running ? d.races.filter(r => r.tournamentId === running) : [];
   S.settings = deepDefaults(DEFAULT_SETTINGS, d.meta.find(m => m.id === 'settings'));
   S.settings.ranks = currentRanks(S.settings.ranks);
   rebuild();
@@ -128,7 +133,7 @@ async function save(ops) {
   if (!db.inArtifact) channel?.postMessage('changed');
 }
 
-const nextSeq = () => (S.races.at(-1)?.seq ?? 0) + 1;
+const nextSeq = () => Math.max(S.races.at(-1)?.seq ?? 0, S.open.at(-1)?.seq ?? 0) + 1;
 const ctx = m => ({ playerIds: playerIds(), trackIds: gameOf(m).tracks.map(t => t.id) });
 const table = (order, points) => order.map((p, i) => ({ p, pos: i + 1, pts: points[i] ?? 0 }));
 
@@ -152,7 +157,7 @@ function seasonAt(ts, count, ops) {
 }
 const seasonCounts = () => {
   const m = new Map(S.seasons.map(s => [s.id, 0]));
-  for (const r of S.races) if (r.seasonId) m.set(r.seasonId, (m.get(r.seasonId) ?? 0) + 1);
+  for (const r of allRaces()) if (r.seasonId) m.set(r.seasonId, (m.get(r.seasonId) ?? 0) + 1);
   return m;
 };
 
@@ -273,16 +278,21 @@ export async function setOpponents(id, coms) {
   return putTournament({ ...t, participants, pending: { ...t.pending, votes, teams } });
 }
 
-/** Lost die Teams des anstehenden Rennens neu aus, wenn sie auf Zufall stehen. */
+const teamsOpen = t => {
+  if (t.status !== 'active') fail('Dieses Turnier ist schon beendet.');
+  if (racesOf(t.id).length) fail('Die Teams bleiben das ganze Turnier zusammen.');
+};
+
+/** Lost die Teams vor dem ersten Ergebnis neu aus, wenn sie auf Zufall stehen. */
 export async function rerollMods(id) {
   const t = tournament(id);
-  if (t.status !== 'active') fail('Dieses Turnier ist schon beendet.');
-  return putTournament({ ...t, pending: { ...t.pending, ...rollMods(t.mods, t.participants, rng, t.pending.teams) } });
+  teamsOpen(t);
+  return putTournament({ ...t, pending: { ...t.pending, ...rollMods(t.mods, t.participants, rng) } });
 }
 
 export async function setTeams(id, teams) {
   const t = tournament(id);
-  if (t.status !== 'active') fail('Dieses Turnier ist schon beendet.');
+  teamsOpen(t);
   const wrong = teamsError(teams, t.participants);
   if (wrong) fail(wrong);
   return putTournament({ ...t, pending: { ...t.pending, teams } });
@@ -302,18 +312,34 @@ export async function submitResult(tournamentId, order) {
   assertRace(r);
   const finished = done.length + 1 >= t.races;
   const next = { ...t, status: finished ? 'done' : 'active', finishedAt: finished ? r.ts : null, pending: null };
-  if (!finished) next.pending = { votes: comVotes(t, t.participants.slice(1), S.league, [...done.map(x => x.trackId), r.trackId]), drawn: null, speed: mode(t.modeId).speed, ...rollMods(t.mods, t.participants, rng, r.teams) };
-  await putTournament(next, [['races', 'add', r]]);
-  S.races.push(r);
-  S.league.apply(r);
+  if (!finished) next.pending = { votes: comVotes(t, t.participants.slice(1), S.league, [...done.map(x => x.trackId), r.trackId]), drawn: null, speed: mode(t.modeId).speed, teams: r.teams };
+  if (finished) await finish(next, r);
+  else {
+    await putTournament(next, [['races', 'add', r]]);
+    S.open.push(r);
+  }
   await closeDueSeason();
   return r;
+}
+
+/** Schließt das Turnier ab. Erst jetzt zählen seine Rennen für die MMR, und zwar nach allem, was inzwischen simuliert wurde. */
+async function finish(t, added = null) {
+  const list = added ? [...S.open, added] : S.open;
+  const from = nextSeq();
+  const late = S.races.length > 0 && list[0].seq < S.races.at(-1).seq;
+  const races = late ? list.map((r, i) => ({ ...r, seq: from + i })) : list;
+  const ops = races.flatMap(r => (r.id === added?.id ? [['races', 'add', r]] : late ? [['races', 'put', r]] : []));
+  await putTournament(t, ops);
+  S.open = [];
+  S.races.push(...races);
+  for (const r of races) S.league.apply(r);
+  return t;
 }
 
 /** Bricht ab: gespielte Rennen bleiben erhalten, ein leeres Turnier verschwindet. */
 export async function stopTournament(id) {
   const t = tournament(id);
-  if (racesOf(id).length) return putTournament({ ...t, status: 'done', stopped: true, finishedAt: Date.now(), pending: null });
+  if (racesOf(id).length) return finish({ ...t, status: 'done', stopped: true, finishedAt: Date.now(), pending: null });
   await save([['tournaments', 'delete', id]]);
   S.tournaments = S.tournaments.filter(x => x.id !== id);
   return null;
@@ -336,6 +362,7 @@ export async function editRace(id, { order, trackId }) {
   assertRace(next);
   await save([['races', 'put', next]]);
   S.races = S.races.map(x => (x.id === id ? next : x));
+  S.open = S.open.map(x => (x.id === id ? next : x));
   rebuild();
 }
 
@@ -383,10 +410,8 @@ export async function simulate({ modeId, coms, size, count, unit, tracks, mods }
         ops.push(['tournaments', 'add', t]);
       }
       const played = [];
-      let teams = null;
+      const { teams } = rollMods(mods, field, rng); // ein Turnier behält seine Teams
       for (let i = 1; i <= perUnit; i++) {
-        const roll = rollMods(mods, field, rng, teams);
-        ({ teams } = roll);
         const votes = comVotes(t, field, S.league, played);
         const drawn = drawVote(votes, rng);
         const { trackId } = votes[drawn];
@@ -395,7 +420,7 @@ export async function simulate({ modeId, coms, size, count, unit, tracks, mods }
           return { id, mmr: rating.mmr, trend: rating.trend, prefs: player(id).prefs, book: S.league.trackBook.get(`${modeId}|${id}|${trackId}`) };
         });
         const order = simulateRace({ drivers, trackId, pool: tracks, scale, luck: luck * speedOf(m.speed).noise, cfg: S.settings.sim }, rng).map(d => d.id);
-        const r = { id: uid(), seq: seq++, ts: now, modeId, seasonId: s?.id ?? null, tournamentId: t.id, trackId, source: 'sim', batch, votes, drawn, results: table(order, m.points), speed: m.speed, ...roll };
+        const r = { id: uid(), seq: seq++, ts: now, modeId, seasonId: s?.id ?? null, tournamentId: t.id, trackId, source: 'sim', batch, votes, drawn, results: table(order, m.points), speed: m.speed, teams };
         if (t.id) { r.no = i; r.slot = `${t.id}:${i}`; }
         assertRace(r);
         S.league.apply(r); // die nächste Simulation braucht den neuen Stand
@@ -440,7 +465,7 @@ export async function saveMode(data) {
   if (!m.name.trim()) fail('Der Spielmodus braucht einen Namen.');
   if (S.modes.some(x => x.id !== m.id && x.name.toLowerCase() === m.name.trim().toLowerCase())) fail('Es gibt schon einen Spielmodus mit diesem Namen.');
   if (m.speed !== old?.speed && !SPEEDS.some(s => s.id === m.speed)) fail('Wähle 150 ccm, 200 ccm oder Spiegel.');
-  if (old && m.speed !== old.speed && (S.races.some(r => r.modeId === m.id) || S.tournaments.some(t => t.modeId === m.id))) fail('In diesem Modus gibt es schon Rennen. Lege für eine andere Geschwindigkeit einen eigenen Modus an.');
+  if (old && m.speed !== old.speed && (allRaces().some(r => r.modeId === m.id) || S.tournaments.some(t => t.modeId === m.id))) fail('In diesem Modus gibt es schon Rennen. Lege für eine andere Geschwindigkeit einen eigenen Modus an.');
   if (!(m.races >= 1 && m.races <= 96)) fail('Ein Turnier hat 1 bis 96 Rennen.');
   if (!(m.participants >= 2 && m.participants <= 12)) fail('Es sind 2 bis 12 Teilnehmer möglich.');
   if (m.tracks && !m.tracks.length) fail('Wähle mindestens eine Strecke aus.');
@@ -458,7 +483,7 @@ export const newMode = () => ({
 export async function removeMode(id) {
   if (S.tournaments.some(t => t.modeId === id && t.status === 'active')) fail('In diesem Modus läuft noch ein Turnier.');
   if (activeModes().length === 1 && !mode(id).archived) fail('Ein Spielmodus muss übrig bleiben.');
-  const used = S.races.some(r => r.modeId === id) || S.tournaments.some(t => t.modeId === id);
+  const used = allRaces().some(r => r.modeId === id) || S.tournaments.some(t => t.modeId === id);
   await save([used || mode(id).builtin ? ['modes', 'put', { ...mode(id), archived: true }] : ['modes', 'delete', id]]);
   await load();
 }
@@ -486,7 +511,7 @@ export async function savePlayer(id, patch) {
 // ---------- Sicherung ----------
 
 export const backup = () => ({
-  format: FORMAT, exportedAt: new Date().toISOString(), meta: [S.settings], players: S.players, modes: S.modes, seasons: S.seasons, tournaments: S.tournaments, races: S.races,
+  format: FORMAT, exportedAt: new Date().toISOString(), meta: [S.settings], players: S.players, modes: S.modes, seasons: S.seasons, tournaments: S.tournaments, races: allRaces(),
 });
 
 export async function restore(data) {

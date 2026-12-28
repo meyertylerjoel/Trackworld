@@ -63,7 +63,9 @@ export class League {
       const rankBefore = p.rank;
       p.rating = r.rating;
       p.games++;
-      p.last = r.delta;
+      // Letzte Änderung: ein Turnier zählt als Ganzes
+      p.last = race.tournamentId && race.tournamentId === p.lastTournament ? p.last + r.delta : r.delta;
+      p.lastTournament = race.tournamentId;
       p.rank = stepIndex(r.after, this.steps);
       p.peak = Math.max(p.peak, r.after);
       p.peakRank = Math.max(p.peakRank, p.rank);

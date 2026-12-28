@@ -34,6 +34,8 @@ Eindeutige Indizes auf laufende Nummer und Turnierplatz verhindern doppelte Renn
 
 ## MMR
 
+- Ein selbst gefahrenes Turnier zählt erst, wenn es beendet ist. Bis dahin liegen seine Rennen in `S.open` und fehlen in
+  Ranglisten und Statistiken.
 - Ein Rennen zählt als direkter Vergleich mit jedem Gegner. Aus den MMR-Abständen folgt der erwartete Platz,
   die Abweichung davon bestimmt die Änderung.
 - Die Summe aller Änderungen ist immer null: keine Inflation, und ein Sieg kostet nie MMR.
@@ -48,8 +50,8 @@ Eindeutige Indizes auf laufende Nummer und Turnierplatz verhindern doppelte Renn
 Ältere Ligen, in denen die Geschwindigkeit je Rennen gelost wurde, sortiert `src/core/migrate.js` beim Laden um.
 Rennen mit 50 oder 100 ccm bleiben in einem archivierten Modus erhalten.
 
-Teams sind eine Modifikation je Rennen (`src/core/mods.js`), fest gewählt oder vor jedem Rennen ausgelost. Fest gewählte
-Teams bleiben ein Turnier lang zusammen und haben eine eigene Gesamtwertung nach Punkten. In Teamrennen vergleicht die
+Teams (`src/core/mods.js`) sind fest gewählt oder werden einmal je Turnier ausgelost. Sie bleiben das ganze Turnier
+zusammen und haben eine eigene Gesamtwertung nach Punkten. In Teamrennen vergleicht die
 MMR nur mit Gegnern, nicht mit Teamkollegen.
 
 ## Speicherung

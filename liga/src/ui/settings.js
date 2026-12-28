@@ -47,7 +47,7 @@ export function modePage(id) {
   <section class="panel"><h2>Streckenpool</h2><button type="button" class="btn" data-act="mode-tracks">${m.tracks ? `${m.tracks.length} von ${g.tracks.length} Strecken` : `Alle ${g.tracks.length} Strecken`}</button></section>
   <section class="panel"><h2>Turnierpunkte</h2>${pointFields(m.points)}</section>
   <section class="panel"><h2>MMR-Regeln</h2><label class="check"><input type="checkbox" name="own"${m.mmr ? ' checked' : ''} data-change="mode-own">Eigene Regeln für diesen Modus</label><div${m.mmr ? '' : ' hidden'} id="own-rules">${mmrFields({ ...S.settings.mmr, ...m.mmr })}</div><p class="muted">Geänderte Regeln gelten rückwirkend: Die Rangliste dieses Modus wird aus allen Rennen neu berechnet.</p></section>
-  <div class="actions"><button class="btn primary big">Spielmodus speichern</button><a class="btn" href="#/einstellungen" data-act="mode-cancel">Abbrechen</a>${m.isNew ? '' : `<button type="button" class="btn danger" data-act="mode-remove" data-id="${m.id}">${m.builtin || S.races.some(r => r.modeId === m.id) ? 'Archivieren' : 'Löschen'}</button>`}</div></form>`;
+  <div class="actions"><button class="btn primary big">Spielmodus speichern</button><a class="btn" href="#/einstellungen" data-act="mode-cancel">Abbrechen</a>${m.isNew ? '' : `<button type="button" class="btn danger" data-act="mode-remove" data-id="${m.id}">${m.builtin || store.allRaces().some(r => r.modeId === m.id) ? 'Archivieren' : 'Löschen'}</button>`}</div></form>`;
 }
 act('items-all', () => $$('[name=item]').forEach(b => { b.checked = true; }));
 act('items-none', () => $$('[name=item]').forEach(b => { b.checked = false; }));
@@ -69,7 +69,7 @@ act('mode-save', async f => {
   go('#/einstellungen');
 });
 act('mode-remove', async el => {
-  const m = mode(el.dataset.id), keep = m.builtin || S.races.some(r => r.modeId === m.id);
+  const m = mode(el.dataset.id), keep = m.builtin || store.allRaces().some(r => r.modeId === m.id);
   if (!(await confirmDialog(keep ? 'Spielmodus archivieren?' : 'Spielmodus löschen?', keep ? 'Rennen und Rangliste bleiben gespeichert. Du kannst den Modus jederzeit wiederherstellen.' : 'Der Modus hat noch keine Rennen und wird entfernt.', keep ? 'Archivieren' : 'Löschen'))) return;
   await store.removeMode(m.id);
   U.draft = null;
@@ -78,7 +78,7 @@ act('mode-remove', async el => {
 
 const save = (label = 'Speichern') => `<div class="actions"><button class="btn primary">${label}</button>`;
 function mmrTab() {
-  return `<form class="panel" data-submit="mmr-save"><h2>MMR-Regeln für alle Modi</h2><p class="muted">Änderungen gelten rückwirkend. Alle ${num(S.races.length)} Rennen werden mit den neuen Regeln neu bewertet, die Ergebnisse selbst bleiben unverändert.</p>${mmrFields(S.settings.mmr)}${save('Regeln speichern und neu berechnen')}<button type="button" class="btn" data-act="reset-part" data-id="mmr">Standardwerte</button></div></form>`;
+  return `<form class="panel" data-submit="mmr-save"><h2>MMR-Regeln für alle Modi</h2><p class="muted">Änderungen gelten rückwirkend. Alle ${num(store.allRaces().length)} Rennen werden mit den neuen Regeln neu bewertet, die Ergebnisse selbst bleiben unverändert.</p>${mmrFields(S.settings.mmr)}${save('Regeln speichern und neu berechnen')}<button type="button" class="btn" data-act="reset-part" data-id="mmr">Standardwerte</button></div></form>`;
 }
 act('mmr-save', async f => { await store.saveSettings({ mmr: readMmr(f) }); toast('Regeln gespeichert, MMR neu berechnet.'); render(); });
 act('reset-part', async el => {
@@ -123,7 +123,7 @@ act('sim-save', async f => {
   render();
 });
 
-const dataTab = () => `<section class="panel"><h2>Sicherung</h2><p>${store.inArtifact ? 'Dein Spielstand liegt in deinem Claude-Konto und ist auf jedem Gerät gleich' : 'Alle Daten liegen in diesem Browser auf diesem Gerät'}: ${num(S.races.length)} Rennen, ${num(S.tournaments.length)} Turniere. ${store.inArtifact ? 'Eine Liga aus der Datei-Version übernimmst du, indem du dort eine Sicherung herunterlädst und sie hier einspielst.' : 'Sichere sie regelmäßig und nutze die Datei, um auf ein anderes Gerät umzuziehen.'}</p><div class="actions"><button class="btn primary" data-act="backup">Sicherung herunterladen</button><label class="btn">Sicherung einspielen<input type="file" accept="application/json,.json" data-change="restore" hidden></label></div></section>
+const dataTab = () => `<section class="panel"><h2>Sicherung</h2><p>${store.inArtifact ? 'Dein Spielstand liegt in deinem Claude-Konto und ist auf jedem Gerät gleich' : 'Alle Daten liegen in diesem Browser auf diesem Gerät'}: ${num(store.allRaces().length)} Rennen, ${num(S.tournaments.length)} Turniere. ${store.inArtifact ? 'Eine Liga aus der Datei-Version übernimmst du, indem du dort eine Sicherung herunterlädst und sie hier einspielst.' : 'Sichere sie regelmäßig und nutze die Datei, um auf ein anderes Gerät umzuziehen.'}</p><div class="actions"><button class="btn primary" data-act="backup">Sicherung herunterladen</button><label class="btn">Sicherung einspielen<input type="file" accept="application/json,.json" data-change="restore" hidden></label></div></section>
 <section class="panel"><h2>Liga zurücksetzen</h2><p>Löscht alle Rennen, Turniere, Saisons und Einstellungen. Die COMs bekommen neue Lieblingsstrecken.</p><button class="btn danger" data-act="reset">Alles löschen und neu beginnen</button></section>`;
 act('backup', () => download(`kart-liga-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(store.backup()), 'application/json'));
 act('restore', async el => {
@@ -138,7 +138,7 @@ act('restore', async el => {
   render();
 });
 act('reset', async () => {
-  if (!(await confirmDialog('Wirklich alles löschen?', `${num(S.races.length)} Rennen gehen unwiderruflich verloren. Lade vorher eine Sicherung herunter, wenn du sie behalten willst.`, 'Alles löschen'))) return;
+  if (!(await confirmDialog('Wirklich alles löschen?', `${num(store.allRaces().length)} Rennen gehen unwiderruflich verloren. Lade vorher eine Sicherung herunter, wenn du sie behalten willst.`, 'Alles löschen'))) return;
   await store.resetAll();
   toast('Die Liga beginnt von vorn.');
   go('#/');

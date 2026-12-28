@@ -24,12 +24,12 @@ export const rollTeams = (ids, size, rng) => {
   return Array.from({ length: ids.length / size }, (_, i) => mixed.slice(i * size, (i + 1) * size));
 };
 
-/** mods: { team }, fest oder RANDOM; 0 = ohne. Feste Teams bleiben über `keep` ein Turnier lang zusammen. */
-export function rollMods(mods, ids, rng, keep = null) {
+/** mods: { team }, fest oder RANDOM; 0 = ohne. Ein Turnier lost einmal, danach bleiben die Teams zusammen. */
+export function rollMods(mods, ids, rng) {
   if (!mods) return { teams: null };
   const pick = list => list[Math.floor(rng() * list.length)];
   const size = mods.team === RANDOM ? pick([0, ...TEAM_SIZES.filter(s => teamsFit(s, ids.length))]) : mods.team;
-  return { teams: size ? (mods.team !== RANDOM && keep) || rollTeams(ids, size, rng) : null };
+  return { teams: size ? rollTeams(ids, size, rng) : null };
 }
 
 export function modsError(mods, drivers) {

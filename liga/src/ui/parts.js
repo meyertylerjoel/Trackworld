@@ -83,14 +83,15 @@ export function raceRow(r, focus = ME) {
 }
 export const raceList = (races, focus) => `<ul class="race-list">${races.map(r => raceRow(r, focus)).join('')}</ul>`;
 
-/** Ergebnistabelle eines Rennens mit MMR vorher, Änderung, nachher. */
-export function resultTable(r, { animate = false, aliases = {}, full = false } = {}) {
+/** Ergebnistabelle eines Rennens mit MMR vorher, Änderung, nachher; `plain` und Rennen im laufenden Turnier nur mit Punkten. */
+export function resultTable(r, { aliases = {}, full = false, plain = false } = {}) {
   const hist = S.league.history.get(r.id);
+  if (!hist || plain) return `<div class="scroll"><table class="data"><thead><tr><th>Platz</th><th>Fahrer</th><th class="n">Punkte</th></tr></thead><tbody>${r.results.map(x => `<tr class="${x.p === ME ? 'mine' : ''}"><td>${place(x.pos)}</td><td>${who(x.p, { sub: aliases[x.p] ? `als ${aliases[x.p]}` : '', team: teamIndex(r.teams, x.p) })}</td><td class="n">${x.pts}</td></tr>`).join('')}</tbody></table></div>`;
   return `<div class="scroll"><table class="data"><thead><tr><th>Platz</th><th>Fahrer</th><th class="n opt">Punkte</th>${full ? '<th class="n opt">Erwartet</th><th class="n opt">Vorher</th>' : ''}<th class="n">Änderung</th><th class="n">MMR</th>${full ? '<th class="opt">Rang</th>' : ''}</tr></thead><tbody>${r.results.map(x => {
     const h = hist.get(x.p);
     const d = shownDelta(h);
     const move = h.rankAfter > h.rankBefore ? '<em class="move up">Aufstieg</em>' : h.rankAfter < h.rankBefore ? '<em class="move down">Abstieg</em>' : '';
-    return `<tr class="${x.p === ME ? 'mine' : ''}"><td>${place(x.pos)}</td><td>${who(x.p, { sub: aliases[x.p] ? `als ${aliases[x.p]}` : '', team: teamIndex(r.teams, x.p) })}</td><td class="n opt">${x.pts}</td>${full ? `<td class="n opt">${h.expected.toFixed(1).replace('.', ',')}</td><td class="n opt">${num(h.before)}</td>` : ''}<td class="n">${delta(d)}</td><td class="n"><b${animate ? ` data-from="${Math.round(h.before)}" data-to="${Math.round(h.after)}"` : ''}>${num(h.after)}</b></td>${full ? `<td class="opt">${rank(S.league.steps[h.rankAfter], 22)} ${move}</td>` : ''}</tr>`;
+    return `<tr class="${x.p === ME ? 'mine' : ''}"><td>${place(x.pos)}</td><td>${who(x.p, { sub: aliases[x.p] ? `als ${aliases[x.p]}` : '', team: teamIndex(r.teams, x.p) })}</td><td class="n opt">${x.pts}</td>${full ? `<td class="n opt">${h.expected.toFixed(1).replace('.', ',')}</td><td class="n opt">${num(h.before)}</td>` : ''}<td class="n">${delta(d)}</td><td class="n"><b>${num(h.after)}</b></td>${full ? `<td class="opt">${rank(S.league.steps[h.rankAfter], 22)} ${move}</td>` : ''}</tr>`;
   }).join('')}</tbody></table></div>`;
 }
 

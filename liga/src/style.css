@@ -207,3 +207,4 @@ dialog .actions{position:sticky;bottom:-24px;background:var(--lane);padding:14px
 .slim .rank{white-space:normal}@media(max-width:900px){.slim .rank>span{display:none}}
 .hero-rank{display:flex;align-items:end;gap:16px}.hero-rank .progress{flex:1}.hero-rank .link{flex:none}
 .rank-table{max-width:680px}.rank-table .here{color:var(--coin);font-weight:700}
+.pips a{color:inherit;display:grid;place-items:center;width:100%;height:100%}.podium-line>.badge{margin-left:auto}

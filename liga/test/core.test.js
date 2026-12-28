@@ -11,7 +11,7 @@ import { MY_CHARACTER } from '../src/data/defaults.js';
 import { assignPreferences, comVote, drawVote, openPool, tally } from '../src/core/voting.js';
 import { itemLuck, simulateRace } from '../src/core/simulate.js';
 import { dealer, gauss, seededRng } from '../src/core/random.js';
-import { headToHead, playerStats, standingsOf, teamResult, teamStandings } from '../src/core/stats.js';
+import { sameTeams, headToHead, playerStats, standingsOf, teamResult, teamStandings } from '../src/core/stats.js';
 
 const game = GAMES.mk8dx;
 const coms = game.characters.slice(0, 11).map(c => c.name);
@@ -245,12 +245,11 @@ test('Teams: Wertung, Gleichstand und Prüfung', () => {
   assert.equal(playerStats(a, [race], league.history).teamWins, 1);
 });
 
-test('Modifikationen: Zufall trifft alles, feste Teams bleiben zusammen', () => {
+test('Modifikationen: Zufall trifft alle Teamformate', () => {
   const rng = seededRng(3), seen = new Set();
   for (let i = 0; i < 400; i++) { const m = rollMods({ team: RANDOM }, ids, rng); seen.add(m.teams?.length ?? 0); }
   assert.equal(seen.size, 5);
-  const first = rollMods({ team: 3 }, ids, rng);
-  assert.equal(rollMods({ team: 3 }, ids, rng, first.teams).teams, first.teams);
+  assert.equal(rollMods({ team: 3 }, ids, rng).teams.length, 4);
   assert.ok(modsError({ team: 6 }, 10));
   assert.equal(modsError({ team: 6 }, 12), null);
   for (let i = 0; i < 50; i++) assert.equal(rollMods({ team: RANDOM }, ids.slice(0, 7), rng).teams, null);
@@ -283,4 +282,20 @@ test('Ränge: Die alte Voreinstellung wird ersetzt, eigene Ränge bleiben', () =
   assert.deepEqual(currentRanks(old), RANKS);
   const own = old.slice(0, 9);
   assert.equal(currentRanks(own), own);
+});
+
+test('Laufendes Turnier: Zwischenstand ohne MMR, Teams gelten als gleich, solange niemand wechselt', () => {
+  const [a, b, c, d] = ids;
+  const one = makeRace(1, [a, b, c, d], { teams: [[a, b], [c, d]] });
+  const rows = standingsOf([one], new Map());
+  assert.deepEqual([rows[0].id, rows[0].points, rows[0].after], [a, 15, undefined]);
+  assert.ok(sameTeams([one, { ...one, id: 'x' }]));
+  assert.ok(!sameTeams([one, { ...one, id: 'x', teams: [[a, c], [b, d]] }]));
+  assert.ok(!sameTeams([{ ...one, teams: null }]));
+});
+
+test('Letzte Änderung zählt ein Turnier als Ganzes', () => {
+  const league = build([makeRace(0, ids, { tournamentId: 't' }), makeRace(1, ids, { tournamentId: 't' })]);
+  const p = league.player('standard', ids[0]);
+  assert.ok(Math.abs(p.last - (p.mmr - 2000)) < 1e-9);
 });

@@ -1,4 +1,4 @@
-import { teamSize } from './mods.js';
+import { teamIndex, teamSize } from './mods.js';
 
 // Auswertungen über eine (gefilterte) Rennliste. Rennen sind aufsteigend nach `seq` sortiert.
 export function filterRaces(races, f = {}) {
@@ -35,6 +35,12 @@ export function teamStandings(races) {
   }
   return [...rows.values()].sort((a, b) => b.points - a.points || b.wins - a.wins || a.last - b.last);
 }
+
+/** Blieben die Teams über alle Rennen zusammen? In älteren Turnieren wurden sie je Rennen neu gelost. */
+export const sameTeams = races => races.length > 0 && races.every((r, i) => r.teams && (!i || r.results.every(x => {
+  const before = teamIndex(races[i - 1].teams, x.p);
+  return before < 0 || before === teamIndex(r.teams, x.p);
+})));
 
 const average = list => (list.length ? list.reduce((a, b) => a + b, 0) / list.length : null);
 
@@ -117,15 +123,15 @@ export function headToHead(a, b, races, history) {
 export function standingsOf(races, history) {
   const rows = new Map();
   for (const race of races) for (const r of race.results) {
-    const h = history.get(race.id).get(r.p);
-    if (!rows.has(r.p)) rows.set(r.p, { id: r.p, points: 0, places: [], wins: 0, podiums: 0, before: h.before, delta: 0, bestGain: null, worstLoss: null });
+    const h = history.get(race.id)?.get(r.p); // im laufenden Turnier gibt es noch keine Wertung
+    if (!rows.has(r.p)) rows.set(r.p, { id: r.p, points: 0, places: [], wins: 0, podiums: 0, before: h?.before, delta: 0, bestGain: null, worstLoss: null });
     const row = rows.get(r.p);
     row.points += r.pts;
     row.places.push(r.pos);
     if (r.pos === 1) row.wins++;
     if (r.pos <= 3) row.podiums++;
-    row.delta += h.delta;
-    row.after = h.after;
+    row.delta += h?.delta ?? 0;
+    row.after = h?.after;
     if (!row.best || r.pos < row.best.pos) row.best = { pos: r.pos, race };
     if (!row.worst || r.pos > row.worst.pos) row.worst = { pos: r.pos, race };
   }

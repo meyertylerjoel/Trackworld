@@ -83,7 +83,7 @@ function mmrTab() {
 act('mmr-save', async f => { await store.saveSettings({ mmr: readMmr(f) }); toast('Regeln gespeichert, MMR neu berechnet.'); render(); });
 act('reset-part', async el => {
   const k = el.dataset.id;
-  await store.saveSettings(k === 'ranks' ? { ranks: structuredClone(DEFAULT_SETTINGS.ranks), demotionBuffer: DEFAULT_SETTINGS.demotionBuffer } : k === 'sim' ? { sim: { ...DEFAULT_SETTINGS.sim }, voting: { ...DEFAULT_SETTINGS.voting } } : { [k]: structuredClone(DEFAULT_SETTINGS[k]) });
+  await store.saveSettings(k === 'ranks' ? { ranks: structuredClone(DEFAULT_SETTINGS.ranks) } : k === 'sim' ? { sim: { ...DEFAULT_SETTINGS.sim }, voting: { ...DEFAULT_SETTINGS.voting } } : { [k]: structuredClone(DEFAULT_SETTINGS[k]) });
   U.ranks = null;
   toast('Standardwerte wiederhergestellt.');
   render();
@@ -91,12 +91,12 @@ act('reset-part', async el => {
 
 function ranksTab() {
   const list = (U.ranks ??= structuredClone(S.settings.ranks));
-  return `<form class="panel" data-submit="ranks-save"><h2>Ränge und Grenzen</h2><p class="muted">Jeder Rang außer dem höchsten hat die Stufen III, II und I. Aufgestiegen wird sofort, abgestiegen erst unterhalb des Schutzpuffers.</p><div class="rank-form">${list.map((r, i) => `<div class="rank-line">${badge({ div: null, color: r.color }, 30)}<input name="n${i}" aria-label="Name von Rang ${i + 1}" value="${esc(r.name)}" maxlength="20" required><input type="number" name="m${i}" aria-label="Ab MMR" value="${r.min}" min="0"${i ? '' : ' readonly'} required><input type="color" name="c${i}" aria-label="Farbe" value="${esc(r.color)}"><button type="button" class="icon" data-act="rank-remove" data-i="${i}"${i ? '' : ' disabled'} aria-label="${esc(r.name)} entfernen">×</button></div>`).join('')}</div><button type="button" class="link" data-act="rank-add">Rang hinzufügen</button><label class="field narrow"><span>Schutzpuffer vor dem Abstieg</span><input type="number" name="buffer" min="0" max="500" value="${S.settings.demotionBuffer}" required></label>${save('Ränge speichern')}<button type="button" class="btn" data-act="reset-part" data-id="ranks">Standardwerte</button></div></form>`;
+  return `<form class="panel" data-submit="ranks-save"><h2>Ränge und Grenzen</h2><p class="muted">Jeder Rang außer dem höchsten hat die Stufen I, II und III, III ist die beste. Auf- und abgestiegen wird sofort an der Grenze.</p><div class="rank-form">${list.map((r, i) => `<div class="rank-line">${badge({ div: null, color: r.color }, 30)}<input name="n${i}" aria-label="Name von Rang ${i + 1}" value="${esc(r.name)}" maxlength="20" required><input type="number" name="m${i}" aria-label="Ab MMR" value="${r.min}" min="0"${i ? '' : ' readonly'} required><input type="color" name="c${i}" aria-label="Farbe" value="${esc(r.color)}"><button type="button" class="icon" data-act="rank-remove" data-i="${i}"${i ? '' : ' disabled'} aria-label="${esc(r.name)} entfernen">×</button></div>`).join('')}</div><button type="button" class="link" data-act="rank-add">Rang hinzufügen</button>${save('Ränge speichern')}<button type="button" class="btn" data-act="reset-part" data-id="ranks">Standardwerte</button></div></form>`;
 }
 const readRanks = f => { U.ranks = U.ranks.map((_, i) => ({ name: f.elements[`n${i}`].value.trim(), min: Number(f.elements[`m${i}`].value), color: f.elements[`c${i}`].value })); };
 act('rank-remove', el => { readRanks(el.form); U.ranks.splice(Number(el.dataset.i), 1); render(); });
 act('rank-add', el => { readRanks(el.closest('form')); U.ranks.push({ name: 'Neuer Rang', min: U.ranks.at(-1).min + 400, color: '#ffffff' }); render(); });
-act('ranks-save', async f => { readRanks(f); await store.saveSettings({ ranks: U.ranks, demotionBuffer: Number(f.elements.buffer.value) }); U.ranks = null; toast('Ränge gespeichert.'); render(); });
+act('ranks-save', async f => { readRanks(f); await store.saveSettings({ ranks: U.ranks }); U.ranks = null; toast('Ränge gespeichert.'); render(); });
 
 function pointsTab() {
   return `<form class="panel" data-submit="points-save"><h2>Turnierpunkte</h2><p class="muted">Punkte entscheiden nur das Turnier, die MMR bleibt davon unberührt. Laufende und abgeschlossene Turniere behalten ihre Punkte.</p>${pointFields(S.settings.points)}<label class="check"><input type="checkbox" name="all" checked>Für alle bestehenden Spielmodi übernehmen</label>${save('Punktesystem speichern')}<button type="button" class="btn" data-act="reset-part" data-id="points">Standardwerte</button></div></form>`;

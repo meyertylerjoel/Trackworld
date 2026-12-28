@@ -204,5 +204,6 @@ dialog .actions{position:sticky;bottom:-24px;background:var(--lane);padding:14px
 @keyframes saving{to{left:70%}}
 @media (prefers-reduced-motion:reduce){.saving::before{width:100%;animation:none}}
 
+.slim .rank{white-space:normal}@media(max-width:900px){.slim .rank>span{display:none}}
 .hero-rank{display:flex;align-items:end;gap:16px}.hero-rank .progress{flex:1}.hero-rank .link{flex:none}
 .rank-table{max-width:680px}.rank-table .here{color:var(--coin);font-weight:700}

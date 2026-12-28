@@ -1,6 +1,6 @@
-// Jeder Rang außer dem höchsten hat drei Stufen (III, II, I). Aufstieg sofort beim Erreichen
-// der Grenze, Abstieg erst, wenn der Schutzpuffer unterschritten ist.
-const ROMAN = ['III', 'II', 'I'];
+// Jeder Rang außer dem höchsten hat drei Stufen; I ist der Einstieg, III die beste. Auf- und Abstieg
+// gelten sofort an der Grenze.
+const ROMAN = ['I', 'II', 'III'];
 
 export function rankSteps(tiers) {
   const steps = [];
@@ -11,23 +11,19 @@ export function rankSteps(tiers) {
     const width = i === 0 && tiers[2] ? Math.min(next - t.min, tiers[2].min - next) : next - t.min;
     ROMAN.forEach((r, d) => steps.push({
       tier: i, div: d, name: t.name, label: `${t.name} ${r}`, color: t.color,
-      lo: i === 0 && d === 0 ? -Infinity : next - width + (width * d) / 3,
+      lo: i === 0 && d === 0 ? -Infinity : d ? Math.round((next - width + (width * d) / 3) / 5) * 5 : next - width, // glatte Werte in 5er-Schritten
     }));
   });
   steps.forEach((s, i) => { s.index = i; s.hi = steps[i + 1]?.lo ?? null; });
   return steps;
 }
 
-export function stepIndex(mmr, steps) {
+/** Verglichen wird die angezeigte, gerundete MMR: Wer 1.900 sieht, hat auch den Rang ab 1.900. */
+export function stepIndex(value, steps) {
+  const mmr = Math.round(value);
   let i = steps.length - 1;
   while (i > 0 && mmr < steps[i].lo) i--;
   return i;
-}
-
-export function moveRank(prev, mmr, steps, buffer) {
-  const now = stepIndex(mmr, steps);
-  if (prev === null || now >= prev) return now;
-  return mmr < steps[prev].lo - buffer ? now : prev;
 }
 
 export function rankProgress(mmr, step) {

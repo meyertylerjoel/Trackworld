@@ -67,8 +67,8 @@ function rankTable(modeId) {
   const cell = s => `<td class="n${s === me.step ? ' here' : ''}">${Number.isFinite(s.lo) ? num(Math.ceil(s.lo)) : 0}</td>${s.div === null ? '<td colspan="2"></td>' : ''}`;
   const tiers = [...new Set(steps.map(s => s.tier))].reverse().map(t => steps.filter(s => s.tier === t));
   return `<section class="panel"><h2>So viel MMR brauchst du</h2><p class="muted">Du hast ${num(me.mmr)} MMR und bist ${esc(me.step.label)}. ${me.step.hi === null ? 'Das ist der höchste Rang.' : `Ab ${num(Math.ceil(me.step.hi))} MMR steigst du auf.`}</p>
-  <table class="data rank-table"><thead><tr><th>Rang</th><th class="n">III</th><th class="n">II</th><th class="n">I</th></tr></thead><tbody>${tiers.map(t => `<tr class="${t.includes(me.step) ? 'mine' : ''}"><td><span class="rank">${badge(t.at(-1), 32)}<span>${esc(t[0].name)}</span></span></td>${t.map(cell).join('')}</tr>`).join('')}</tbody></table>
-  <p class="muted">Du steigst auf, sobald du den Wert erreichst. Zurück geht es erst, wenn du ${num(S.settings.demotionBuffer)} MMR unter die Grenze deiner Stufe fällst.</p></section>`;
+  <table class="data rank-table"><thead><tr><th>Rang</th><th class="n">I</th><th class="n">II</th><th class="n">III</th></tr></thead><tbody>${tiers.map(t => `<tr class="${t.includes(me.step) ? 'mine' : ''}"><td><span class="rank">${badge(t.at(-1), 32)}<span>${esc(t[0].name)}</span></span></td>${t.map(cell).join('')}</tr>`).join('')}</tbody></table>
+  <p class="muted">Du steigst auf, sobald du den Wert erreichst, und ab, sobald du darunter fällst.</p></section>`;
 }
 act('show-ranks', () => { U.tab.ranking = 'raenge'; U.rank = null; go('#/ranglisten'); });
 const MAIN_COLS = ['mmr', 'last', 'avg', 'wins', 'races'];

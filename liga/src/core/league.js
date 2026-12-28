@@ -2,7 +2,7 @@
 // Rennen und spielt die Folge neu ab, so sind alle späteren Werte zwangsläufig konsistent.
 import { newRating, rateRace, resetRating, uncertainty } from './mmr.js';
 import { speedOf, teamIndex, teamsError } from './mods.js';
-import { moveRank, rankSteps, stepIndex } from './ranks.js';
+import { rankSteps, stepIndex } from './ranks.js';
 
 export class League {
   constructor({ playerIds, ranked = playerIds, modes, seasons, settings }) {
@@ -64,7 +64,7 @@ export class League {
       p.rating = r.rating;
       p.games++;
       p.last = r.delta;
-      p.rank = moveRank(p.rank, r.after, this.steps, this.settings.demotionBuffer);
+      p.rank = stepIndex(r.after, this.steps);
       p.peak = Math.max(p.peak, r.after);
       p.peakRank = Math.max(p.peakRank, p.rank);
       const { rating, ...row } = r;

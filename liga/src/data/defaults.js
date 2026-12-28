@@ -25,7 +25,6 @@ export const DEFAULT_SETTINGS = {
   id: 'settings',
   mmr: MMR_RULES,
   ranks: RANKS,
-  demotionBuffer: 30,
   points: POINTS,
   voting: { avoidRepeats: true, loyalty: 0.45 },
   sim: { noise: 1, form: 1, track: 1, preference: 1 },

@@ -4,14 +4,19 @@ import { S, comIds, mode, player, playerIds, race, tournament } from '../store.j
 import { ME } from '../data/defaults.js';
 import { cupOf, gameOf, track } from '../data/games.js';
 import { filterRaces, headToHead, playerStats } from '../core/stats.js';
+import { formatName, SPEEDS, speedOf, TEAM_SIZES, TEAMS, teamIndex } from '../core/mods.js';
 import { tally } from '../core/voting.js';
 import { act, confirmDialog, csv, dateTime, dec, dec2, delta, esc, num, pct, shownDelta, signed, toast } from './dom.js';
 import { U, go, render, selectedMode } from './state.js';
-import { empty, head, avatar, nameOf, option, place, raceList, resultTable, sourceTag, stat, tabs, trackName, trackOptions, voteBoard, who } from './parts.js';
+import { empty, fold, modText, raceTeams, head, avatar, nameOf, option, place, raceList, resultTable, sourceTag, stat, trackName, trackOptions, voteBoard, who } from './parts.js';
 import { lineChart, mmrPoints, placesChart, SERIES } from './charts.js';
 import { records } from './league.js';
 import { clearEntry, entry, entryOrder, tournamentList } from './play.js';
 
+const modTable = (title, map, label) => {
+  const rows = [...map.values()].sort((a, b) => a.sum / a.n - b.sum / b.n);
+  return `<section class="panel"><h2>${title}</h2>${rows.length ? `<table class="data slim"><tbody>${rows.map(x => `<tr><td>${label(x.key)}</td><td class="n">Ø ${dec(x.sum / x.n)}</td><td class="n">${num(x.n)} Rennen</td><td class="n">${title === 'Teams' && x.key ? `${num(x.teamWins)} Teamsiege` : `${num(x.wins)} Siege`}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">Noch kein Rennen mit dieser Angabe.</p>'}</section>`;
+};
 const hist = () => S.league.history;
 const sourceOptions = v => option('', 'Alle', v) + option('manual', 'Eingetragen', v) + option('sim', 'Simuliert', v);
 
@@ -26,10 +31,12 @@ function filterBar(key, fields) {
     source: () => sel('source', 'Quelle', sourceOptions(f.source)),
     seasonId: () => (S.seasons.length ? sel('seasonId', 'Saison', option('', 'Alle', f.seasonId) + S.seasons.map(s => option(s.id, s.name, f.seasonId)).join('')) : ''),
     tournamentId: () => (S.tournaments.length ? sel('tournamentId', 'Turnier', option('', 'Alle', f.tournamentId) + [...S.tournaments].reverse().slice(0, 300).map(t => option(t.id, t.name, f.tournamentId)).join('')) : ''),
+    speed: () => sel('speed', 'Geschwindigkeit', option('', 'Alle', f.speed) + SPEEDS.map(x => option(x.id, x.name, f.speed)).join('')),
+    team: () => sel('team', 'Teams', option('', 'Alle', f.team) + option('0', 'Ohne Teams', f.team) + TEAM_SIZES.map(n => option(n, formatName(n), f.team)).join('')),
     dates: () => ['from', 'to'].map(k => `<label class="field inline"><span>${k === 'from' ? 'Von' : 'Bis'}</span><input type="date" value="${esc(f[k] ?? '')}" data-change="filter" data-key="${key}" data-f="${k}"></label>`).join(''),
   };
-  const active = Object.values(f).some(Boolean);
-  return `<div class="filters">${fields.map(k => parts[k]()).join('')}${active ? `<button class="link" data-act="filter-clear" data-key="${key}">Filter zurücksetzen</button>` : ''}</div>`;
+  const active = Object.values(f).filter(Boolean).length;
+  return `<div>${fold(`filter-${key}`, active ? `Filter (${active} aktiv)` : 'Filter', `<div class="filters">${fields.map(k => parts[k]()).join('')}${active ? `<button class="link" data-act="filter-clear" data-key="${key}">Filter zurücksetzen</button>` : ''}</div>`)}</div>`;
 }
 act('filter', el => { U.filter[el.dataset.key][el.dataset.f] = el.value; U.limit = 30; render(); });
 act('filter-clear', el => { U.filter[el.dataset.key] = {}; render(); });
@@ -38,13 +45,13 @@ act('more', () => { U.limit += 60; render(); });
 // ---------- Rennverlauf ----------
 export function historyPage(tab = 'rennen') {
   const link = (id, label) => `<a role="tab" aria-selected="${tab === id}" href="#/verlauf/${id}">${label}</a>`;
-  const nav = `<div class="tabs" role="tablist">${link('rennen', 'Alle Rennen')}${link('simulationen', 'Simulationen')}${link('turniere', 'Turnierarchiv')}${link('vergleich', 'Rennen vergleichen')}</div>`;
+  const nav = `<div class="tabs" role="tablist">${link('rennen', 'Rennen')}${link('turniere', 'Turniere')}${link('simulationen', 'Simulationen')}${tab === 'vergleich' ? link('vergleich', 'Vergleich') : ''}</div>`;
   const body = tab === 'turniere' ? archive() : tab === 'vergleich' ? compareRaces() : raceHistory(tab === 'simulationen');
-  return head('Rennverlauf', tab === 'rennen' ? '<button class="btn" data-act="csv-races">Als CSV sichern</button>' : '') + nav + body;
+  return head('Verlauf', tab === 'rennen' ? '<button class="btn" data-act="csv-races">Als CSV sichern</button>' : '') + nav + body;
 }
 function raceHistory(sim) {
   const key = sim ? 'sims' : 'races';
-  const bar = filterBar(key, sim ? ['modeId', 'playerId', 'trackId', 'tournamentId', 'dates'] : ['modeId', 'playerId', 'trackId', 'source', 'seasonId', 'tournamentId', 'dates']);
+  const bar = filterBar(key, sim ? ['modeId', 'speed', 'team', 'playerId', 'trackId', 'tournamentId', 'dates'] : ['modeId', 'speed', 'team', 'playerId', 'trackId', 'source', 'seasonId', 'tournamentId', 'dates']);
   const f = U.filter[key];
   const list = filterRaces(S.races, sim ? { ...f, source: 'sim' } : f).reverse();
   if (!list.length) return bar + empty('Keine Rennen gefunden', S.races.length ? 'Ändere die Filter, um andere Rennen zu sehen.' : 'Sobald du ein Rennen einträgst oder simulierst, erscheint es hier.');
@@ -62,8 +69,8 @@ function archive() {
 }
 act('csv-races', () => {
   const list = filterRaces(S.races, U.filter.races);
-  csv('Rennen', [['Rennen', 'Datum', 'Quelle', 'Modus', 'Turnier', 'Strecke', 'Platz', 'Fahrer', 'Punkte', 'Erwarteter Platz', 'MMR vorher', 'MMR-Änderung', 'MMR nachher'],
-    ...list.flatMap(r => r.results.map(x => { const h = hist().get(r.id).get(x.p); return [r.seq, dateTime(r.ts), r.source === 'sim' ? 'Simuliert' : 'Eingetragen', mode(r.modeId).name, tournament(r.tournamentId)?.name ?? '', track(r.trackId).full, x.pos, nameOf(x.p), x.pts, h.expected, h.before, h.delta, h.after]; }))]);
+  csv('Rennen', [['Rennen', 'Datum', 'Quelle', 'Modus', 'Geschwindigkeit', 'Teamformat', 'Turnier', 'Strecke', 'Platz', 'Fahrer', 'Team', 'Punkte', 'Erwarteter Platz', 'MMR vorher', 'MMR-Änderung', 'MMR nachher'],
+    ...list.flatMap(r => r.results.map(x => { const h = hist().get(r.id).get(x.p); return [r.seq, dateTime(r.ts), r.source === 'sim' ? 'Simuliert' : 'Eingetragen', mode(r.modeId).name, r.speed ? speedOf(r.speed).name : '', r.teams ? formatName(r.teams[0].length, r.results.length) : '', tournament(r.tournamentId)?.name ?? '', track(r.trackId).full, x.pos, nameOf(x.p), r.teams ? TEAMS[teamIndex(r.teams, x.p)].name : '', x.pts, h.expected, h.before, h.delta, h.after]; }))]);
 });
 
 // ---------- Einzelnes Rennen ----------
@@ -74,12 +81,12 @@ export function racePage(id) {
   const editing = U.editing === id;
   const tr = track(r.trackId);
   const top = head(tr.full, editing ? '' : `<a class="btn" href="#/verlauf/vergleich" data-act="cmp-set" data-seq="${r.seq}">Vergleichen</a><button class="btn" data-act="edit" data-id="${id}">Ergebnis korrigieren</button><button class="btn" data-act="del-race" data-id="${id}">Löschen</button>`,
-    `Rennen #${r.seq}, ${esc(mode(r.modeId).name)}, ${t ? `<a href="#/turnier/${t.id}">${esc(t.name)}</a>, Rennen ${r.no}, ` : ''}${dateTime(r.ts)} ${sourceTag(r.source)}${r.editedAt ? ` Korrigiert am ${dateTime(r.editedAt)}` : ''}`);
-  if (editing) return `${top}<section class="panel"><h2>Ergebnis korrigieren</h2><p class="muted">Nach dem Speichern werden dieses und alle folgenden Rennen neu bewertet.</p><label class="field"><span>Strecke</span><select id="edit-track">${trackOptions(r.trackId, null, mode(r.modeId))}</select></label>${entry(`edit:${id}`, r.results.map(x => x.p), t?.aliases, r.results.map(x => x.p))}<div class="actions"><button class="btn primary" data-act="edit-save" data-id="${id}">Korrektur speichern</button><button class="btn" data-act="edit-cancel">Abbrechen</button></div></section>`;
+    `Rennen #${r.seq}, ${esc(mode(r.modeId).name)}, ${modText(r) ? `${modText(r)}, ` : ''}${t ? `<a href="#/turnier/${t.id}">${esc(t.name)}</a>, Rennen ${r.no}, ` : ''}${dateTime(r.ts)} ${sourceTag(r.source)}${r.editedAt ? ` Korrigiert am ${dateTime(r.editedAt)}` : ''}`);
+  if (editing) return `${top}<section class="panel"><h2>Ergebnis korrigieren</h2><p class="muted">Nach dem Speichern werden dieses und alle folgenden Rennen neu bewertet.</p><label class="field"><span>Strecke</span><select id="edit-track">${trackOptions(r.trackId, null, mode(r.modeId))}</select></label>${entry(`edit:${id}`, r.results.map(x => x.p), t?.aliases, r.results.map(x => x.p), r.teams)}<div class="actions"><button class="btn primary" data-act="edit-save" data-id="${id}">Korrektur speichern</button><button class="btn" data-act="edit-cancel">Abbrechen</button></div></section>`;
   const h = [...hist().get(id).values()];
   const factor = h.reduce((s, x) => s + x.before, 0) / h.length;
-  return `${top}<section class="panel"><h2>Ergebnis</h2>${resultTable(r, { aliases: t?.aliases })}<details class="explain"><summary>So kommt die MMR zustande</summary><p>Jeder Fahrer wird mit allen ${h.length - 1} Gegnern einzeln verglichen. Aus den MMR-Werten vor dem Rennen (Schnitt ${num(factor)}) folgt der erwartete Platz. Wer davor landet, gewinnt, wer dahinter landet, verliert. Das Gewicht sinkt mit der Zahl gefahrener Rennen und steigt, wenn jemand anhaltend über oder unter der Erwartung liegt.</p><div class="scroll"><table class="data slim"><thead><tr><th>Fahrer</th><th class="n">Erwartet</th><th class="n">Erreicht</th><th class="n">Gegner-Schnitt</th><th class="n">Gewicht</th><th class="n">Änderung</th></tr></thead><tbody>${h.map(x => `<tr><td>${who(x.id, { size: 22 })}</td><td class="n">${dec2(x.expected)}</td><td class="n">${x.pos}</td><td class="n">${num(x.field)}</td><td class="n">${dec(x.k)}</td><td class="n">${dec(x.delta)}</td></tr>`).join('')}</tbody></table></div></details></section>
-  <section class="panel"><h2>Streckenabstimmung</h2><p class="muted">${r.votes[r.drawn]?.trackId === r.trackId ? `${esc(trackShare(r))}` : 'Die Strecke wurde nachträglich korrigiert.'}</p>${voteBoard(r.votes, r.drawn)}</section>`;
+  return `${top}${raceTeams(r)}<section class="panel"><h2>Ergebnis</h2>${resultTable(r, { aliases: t?.aliases, full: true })}<details class="explain"><summary>So kommt die MMR zustande</summary><p>Jeder Fahrer wird mit allen ${h.length - (r.teams?.[0].length ?? 1)} Gegnern einzeln verglichen.${r.teams ? ' Teamkollegen zählen nicht als Gegner.' : ''} Aus den MMR-Werten vor dem Rennen (Schnitt ${num(factor)}) folgt der erwartete Platz. Wer davor landet, gewinnt, wer dahinter landet, verliert. Das Gewicht sinkt mit der Zahl gefahrener Rennen und steigt, wenn jemand anhaltend über oder unter der Erwartung liegt.</p><div class="scroll"><table class="data slim"><thead><tr><th>Fahrer</th><th class="n">Erwartet</th><th class="n">Erreicht</th><th class="n">Gegner-Schnitt</th><th class="n">Gewicht</th><th class="n">Änderung</th></tr></thead><tbody>${h.map(x => `<tr><td>${who(x.id, { size: 22 })}</td><td class="n">${dec2(x.expected)}</td><td class="n">${x.pos}</td><td class="n">${num(x.field)}</td><td class="n">${dec(x.k)}</td><td class="n">${dec(x.delta)}</td></tr>`).join('')}</tbody></table></div></details></section>
+  <section class="panel"><h2>Streckenabstimmung</h2><p class="muted">${r.votes[r.drawn]?.trackId === r.trackId ? `${esc(trackShare(r))}` : 'Die Strecke wurde nachträglich korrigiert.'}</p>${fold('votes', 'Alle Stimmen', voteBoard(r.votes, r.drawn))}</section>`;
 }
 const trackShare = r => { const x = tally(r.votes).find(v => v.trackId === r.trackId); return `${track(r.trackId).full} hatte ${x.count} von ${r.votes.length} Stimmen, also ${pct(x.chance)} Chance. Gezogen wurde die Stimme von ${nameOf(r.votes[r.drawn].p)}.`; };
 act('edit', el => { clearEntry(); U.editing = el.dataset.id; render(); });
@@ -153,7 +160,7 @@ export function statsPage(tab = 'uebersicht', a) {
   if (a && player(a)) { U.duel = { a, b: a === ME ? S.league.standings(selectedMode().id, comIds())[0].id : ME }; }
   const link = (id, label) => `<a role="tab" aria-selected="${tab === id}" href="#/statistiken/${id}">${label}</a>`;
   const nav = `<div class="tabs" role="tablist">${link('uebersicht', 'Übersicht')}${link('verlauf', 'MMR-Verlauf')}${link('strecken', 'COMs auf Strecken')}${link('vergleich', 'Direktvergleich')}${link('rekorde', 'Rekorde')}</div>`;
-  const bar = filterBar('stats', ['modeId', 'source', 'seasonId', 'dates']);
+  const bar = filterBar('stats', ['modeId', 'speed', 'team', 'source', 'seasonId', 'dates']);
   const races = filterRaces(S.races, U.filter.stats);
   const body = ({ verlauf: courses, strecken: comTracks, vergleich: duel, rekorde: leagueRecords }[tab] ?? overview);
   return `${head('Statistiken', '<button class="btn" data-act="csv-stats">Als CSV sichern</button>')}${nav}${bar}${races.length ? body(races) : empty('Keine Rennen in dieser Auswahl', S.races.length ? 'Ändere die Filter, um andere Rennen auszuwerten.' : 'Trage ein Rennen ein oder simuliere welche, dann füllt sich dieser Bereich.')}`;
@@ -164,13 +171,12 @@ act('stat-player', el => { if (el.dataset.k === 'one') U.statPlayer = el.value; 
 function overview(races) {
   const id = U.statPlayer ?? ME;
   const s = playerStats(id, races, hist());
-  const tours = new Set(races.map(r => r.tournamentId).filter(Boolean));
   const manual = races.filter(r => r.source === 'manual').length;
-  return `<div class="stats">${stat('Alle Rennen', num(races.length), `${num(manual)} eingetragen, ${num(races.length - manual)} simuliert`)}${stat('Alle Turniere', num(tours.size))}</div>
-  <div class="filters">${playerSelect('one', 'Auswertung für', id)}</div>
+  return `<div class="filters">${playerSelect('one', 'Auswertung für', id)}</div>
   ${s.races ? `<div class="stats">${stat('Rennen', num(s.races))}${stat('Siege', num(s.wins), pct(s.wins / s.races))}${stat('Podiumsplätze', num(s.podiums), pct(s.podiums / s.races))}${stat('Ø Platz', dec(s.avg))}${stat('Höchste MMR', num(s.peak.mmr))}${stat('Größter Zuwachs', signed(s.topGain.delta))}${stat('Längste Siegesserie', num(s.streak))}${stat('Häufigster Platz', `${s.mode}.`)}</div>
+  <div class="cols">${modTable('Geschwindigkeit', s.speeds, k => speedOf(k).name)}${modTable('Teams', s.formats, k => (k ? `${k}er-Teams` : 'Ohne Teams'))}</div>
   <div class="cols"><section class="panel"><h2>Platzierungen</h2>${placesChart(s.places)}</section><section class="panel"><h2>Beste und schlechteste Strecken</h2><table class="data slim"><tbody>${[...s.trackList.slice(0, 4), ...s.trackList.slice(4).slice(-4)].map(t => `<tr><td>${trackName(t.trackId)}</td><td class="n">Ø ${dec(t.avg)}</td><td class="n">${t.n} Rennen</td><td class="n">${delta(t.avgDelta)}</td></tr>`).join('')}</tbody></table></section></div>` : empty(`${nameOf(id)} ist hier noch nicht gefahren`, 'Wähle einen anderen Fahrer oder ändere die Filter.')}
-  <section class="panel"><h2>Alle Fahrer</h2><div class="scroll"><table class="data"><thead><tr><th>Fahrer</th><th class="n">Rennen</th><th class="n">Siege</th><th class="n">Siegquote</th><th class="n opt">Top 3</th><th class="n">Ø Platz</th><th class="n opt">Punkte je Rennen</th><th class="n">MMR</th></tr></thead><tbody>${playerIds().map(p => playerStats(p, races, hist())).filter(x => x.races).sort((x, y) => x.avg - y.avg).map(x => `<tr class="${x.id === ME ? 'mine' : ''}"><td>${who(x.id)}</td><td class="n">${num(x.races)}</td><td class="n">${x.wins}</td><td class="n">${pct(x.wins / x.races)}</td><td class="n opt">${x.podiums}</td><td class="n"><b>${dec2(x.avg)}</b></td><td class="n opt">${dec(x.points / x.races)}</td><td class="n">${delta(x.gain)}</td></tr>`).join('')}</tbody></table></div></section>`;
+  <section class="panel"><h2>Alle Fahrer</h2><p class="muted">${num(races.length)} Rennen, davon ${num(manual)} eingetragen</p><div class="scroll"><table class="data"><thead><tr><th>Fahrer</th><th class="n">Rennen</th><th class="n">Siege</th><th class="n">Siegquote</th><th class="n opt">Top 3</th><th class="n">Ø Platz</th><th class="n opt">Punkte je Rennen</th><th class="n">MMR</th></tr></thead><tbody>${playerIds().map(p => playerStats(p, races, hist())).filter(x => x.races).sort((x, y) => x.avg - y.avg).map(x => `<tr class="${x.id === ME ? 'mine' : ''}"><td>${who(x.id)}</td><td class="n">${num(x.races)}</td><td class="n">${x.wins}</td><td class="n">${pct(x.wins / x.races)}</td><td class="n opt">${x.podiums}</td><td class="n"><b>${dec2(x.avg)}</b></td><td class="n opt">${dec(x.points / x.races)}</td><td class="n">${delta(x.gain)}</td></tr>`).join('')}</tbody></table></div></section>`;
 }
 function chartMode() { return U.filter.stats.modeId || selectedMode().id; }
 function courses(races) {

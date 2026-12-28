@@ -42,6 +42,13 @@ Eindeutige Indizes auf laufende Nummer und Turnierplatz verhindern doppelte Renn
 - **Trend:** Zufälliges Auf und Ab hebt sich auf und hält das Gewicht klein. Wer anhaltend besser oder schlechter fährt
   als erwartet, bewegt sich schneller. Es gibt keine Rückführung zum Mittelwert, echte Unterschiede bleiben also sichtbar.
 
+## Geschwindigkeit und Teams
+
+Beides sind Modifikationen je Rennen (`src/core/mods.js`), keine eigenen Spielmodi: Die MMR bleibt eine Rangliste pro Modus.
+Jede Modifikation ist fest gewählt oder wird vor jedem Rennen ausgelost. Fest gewählte Teams bleiben ein Turnier lang
+zusammen und haben eine eigene Gesamtwertung nach Punkten. In Teamrennen vergleicht die MMR nur mit Gegnern, nicht mit
+Teamkollegen. Rennen aus älteren Versionen haben keine Modifikation. In der Simulation streuen schnelle Klassen stärker.
+
 ## Simulation
 
 Leistung = MMR-Abstand zum Feld + Form + Streckenkenntnis + Vorliebe + Zufall. Alle COMs haben gleich viele Lieblings-

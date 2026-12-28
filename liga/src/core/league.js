@@ -1,6 +1,7 @@
 // Der Ligastand wird ausschließlich aus der Rennfolge abgeleitet. Eine Korrektur ändert ein
 // Rennen und spielt die Folge neu ab, so sind alle späteren Werte zwangsläufig konsistent.
 import { newRating, rateRace, resetRating, uncertainty } from './mmr.js';
+import { speedOf, teamIndex, teamsError } from './mods.js';
 import { moveRank, rankSteps, stepIndex } from './ranks.js';
 
 export class League {
@@ -55,7 +56,7 @@ export class League {
     this.enterSeason(race.modeId, this.seasons.get(race.seasonId));
     const { players } = this.board(race.modeId);
     const rules = this.rules(race.modeId);
-    const rated = rateRace(race.results.map(r => ({ id: r.p, pos: r.pos, rating: players.get(r.p).rating })), rules);
+    const rated = rateRace(race.results.map(r => ({ id: r.p, pos: r.pos, rating: players.get(r.p).rating, team: race.teams ? teamIndex(race.teams, r.p) : undefined })), rules);
     const entry = new Map();
     for (const r of rated) {
       const p = players.get(r.id);
@@ -120,5 +121,6 @@ export function raceError(race, { playerIds, trackIds }) {
   const places = race.results.map(r => r.pos).sort((a, b) => a - b);
   if (places.some((p, i) => p !== i + 1)) return `Die Plätze 1 bis ${n} müssen genau einmal vergeben sein.`;
   if (!trackIds.includes(race.trackId)) return 'Unbekannte Strecke.';
-  return null;
+  if (race.speed && !speedOf(race.speed)) return 'Unbekannte Geschwindigkeit.';
+  return race.teams ? teamsError(race.teams, race.results.map(r => r.p)) : null;
 }

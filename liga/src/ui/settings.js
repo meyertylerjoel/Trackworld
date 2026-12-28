@@ -4,10 +4,11 @@ import { DEFAULT_SETTINGS } from '../data/defaults.js';
 import { gameOf, GAMES } from '../data/games.js';
 import { $$, act, confirmDialog, download, esc, num, toast } from './dom.js';
 import { U, go, render } from './state.js';
-import { badge, empty, head, avatar, option, tabs } from './parts.js';
-import { rulesHtml, trackPicker } from './play.js';
+import { badge, empty, head, option, tabs } from './parts.js';
+import { rulesLine, trackPicker } from './play.js';
 
-const TABS = [['modi', 'Spielmodi'], ['mmr', 'MMR'], ['raenge', 'Ränge'], ['punkte', 'Punkte'], ['simulation', 'Abstimmung & Simulation'], ['daten', 'Daten']];
+const TABS = [['modi', 'Spielmodi'], ['regeln', 'Regeln'], ['daten', 'Daten']];
+const RULES = [['mmr', 'MMR'], ['raenge', 'Ränge'], ['punkte', 'Punkte'], ['simulation', 'COMs']];
 const MMR_FIELDS = [
   ['start', 'Startwert', 'Alle Fahrer beginnen hier.'], ['scale', 'Skala', 'MMR-Abstand, bei dem der Stärkere zehnmal so oft vorn liegt. Größer spreizt die Rangliste.'],
   ['kNew', 'Gewicht zu Beginn', 'Höchste Änderung im ersten Rennen.'], ['rdNew', 'Unsicherheit zu Beginn', 'Sinkt mit jedem Rennen.'], ['rdMin', 'Kleinste Unsicherheit', 'Je kleiner, desto träger wird die MMR erfahrener Fahrer.'],
@@ -20,12 +21,17 @@ const readMmr = f => Object.fromEntries(MMR_FIELDS.map(([k]) => [k, Number(f.ele
 
 export function settingsPage() {
   const tab = U.tab.settings ?? 'modi';
-  const body = { modi: modes, mmr: mmrTab, raenge: ranksTab, punkte: pointsTab, simulation: simTab, daten: dataTab }[tab]();
+  const body = { modi: modes, regeln: rules, daten: dataTab }[tab]();
   return `${head('Einstellungen')}${tabs('settings', TABS, tab)}${body}`;
 }
 
+function rules() {
+  const sub = U.tab.rules ?? 'mmr';
+  return `<div class="chips">${RULES.map(([id, label]) => `<button class="chip" aria-pressed="${id === sub}" data-act="tab" data-key="rules" data-id="${id}">${label}</button>`).join('')}</div>${{ mmr: mmrTab, raenge: ranksTab, punkte: pointsTab, simulation: simTab }[sub]()}`;
+}
+
 function modes() {
-  const card = m => `<section class="panel"><div class="split"><h2>${esc(m.name)}</h2><div>${m.archived ? `<button class="btn" data-act="mode-restore" data-id="${m.id}">Wiederherstellen</button>` : `<a class="btn" href="#/modus/${m.id}">Bearbeiten</a>`}</div></div><p>${esc(m.desc)}</p>${rulesHtml(m)}<p class="muted">${m.races} Rennen, bis zu ${m.participants} Fahrer</p></section>`;
+  const card = m => `<section class="panel"><div class="split"><h2>${esc(m.name)}</h2><div>${m.archived ? `<button class="btn" data-act="mode-restore" data-id="${m.id}">Wiederherstellen</button>` : `<a class="btn" href="#/modus/${m.id}">Bearbeiten</a>`}</div></div><p class="muted">${rulesLine(m)}</p></section>`;
   const old = S.modes.filter(m => m.archived);
   return `<div class="actions top"><a class="btn primary" href="#/modus/neu">Eigenen Modus erstellen</a></div><div class="cols even">${store.activeModes().map(card).join('')}</div>${old.length ? `<h2>Archivierte Modi</h2><div class="cols even">${old.map(card).join('')}</div>` : ''}`;
 }

@@ -1,3 +1,5 @@
+import { teamSize } from './mods.js';
+
 // Auswertungen über eine (gefilterte) Rennliste. Rennen sind aufsteigend nach `seq` sortiert.
 export function filterRaces(races, f = {}) {
   const from = f.from ? new Date(`${f.from}T00:00:00`).getTime() : null;
@@ -5,9 +7,33 @@ export function filterRaces(races, f = {}) {
   return races.filter(r =>
     (!f.modeId || r.modeId === f.modeId) && (!f.source || r.source === f.source) &&
     (!f.seasonId || r.seasonId === f.seasonId) && (!f.trackId || r.trackId === f.trackId) &&
+    (!f.speed || r.speed === f.speed) && (!f.team || teamSize(r) === Number(f.team)) &&
     (!f.tournamentId || r.tournamentId === f.tournamentId) &&
     (!f.playerId || r.results.some(x => x.p === f.playerId)) &&
     (from === null || r.ts >= from) && (to === null || r.ts <= to));
+}
+
+const teamCache = new WeakMap(); // Rennen werden nie verändert, nur ersetzt
+/** Teamwertung eines Rennens: [{ index, ids, points, best }] vom Ersten zum Letzten; bei Gleichstand zählt der beste Platz. */
+export function teamResult(race) {
+  if (!race.teams) return null;
+  if (!teamCache.has(race)) {
+    teamCache.set(race, race.teams.map((ids, index) => {
+      const own = race.results.filter(r => ids.includes(r.p));
+      return { index, ids, points: own.reduce((s, r) => s + r.pts, 0), best: Math.min(...own.map(r => r.pos)) };
+    }).sort((a, b) => b.points - a.points || a.best - b.best));
+  }
+  return teamCache.get(race);
+}
+
+/** Turnierwertung fester Teams, zuletzt gefahrene Besetzung. */
+export function teamStandings(races) {
+  const rows = new Map();
+  for (const race of races) for (const [i, t] of (teamResult(race) ?? []).entries()) {
+    const row = rows.get(t.index) ?? { index: t.index, points: 0, wins: 0 };
+    rows.set(t.index, { ...row, ids: t.ids, points: row.points + t.points, wins: row.wins + (i === 0), last: i });
+  }
+  return [...rows.values()].sort((a, b) => b.points - a.points || b.wins - a.wins || a.last - b.last);
 }
 
 const average = list => (list.length ? list.reduce((a, b) => a + b, 0) / list.length : null);
@@ -16,7 +42,7 @@ export function playerStats(id, races, history) {
   const s = {
     id, races: 0, manual: 0, sim: 0, wins: 0, podiums: 0, points: 0, avg: null, best: null, worst: null, last: 0, gain: 0,
     places: Array(12).fill(0), streak: 0, streakNow: 0, podiumStreak: 0, topGain: null, topLoss: null, peak: null, low: null,
-    upset: null, mode: null, tournaments: new Set(), tracks: new Map(), votes: new Map(), form: [],
+    upset: null, mode: null, tournaments: new Set(), tracks: new Map(), votes: new Map(), form: [], teamRaces: 0, teamWins: 0, speeds: new Map(), formats: new Map(),
   };
   let sum = 0, podiumNow = 0;
   for (const race of races) {
@@ -49,6 +75,13 @@ export function playerStats(id, races, history) {
     if (r.pos <= 3) t.podiums++;
     t.best = Math.min(t.best, r.pos);
     s.form.push(r.pos);
+    const teamWin = teamResult(race)?.[0].ids.includes(id) ?? false;
+    if (race.teams) { s.teamRaces++; s.teamWins += teamWin; }
+    const tallyMod = (map, key) => {
+      const m = map.get(key) ?? { key, n: 0, sum: 0, wins: 0, teamWins: 0 };
+      map.set(key, { key, n: m.n + 1, sum: m.sum + r.pos, wins: m.wins + (r.pos === 1), teamWins: m.teamWins + teamWin });
+    };
+    if (race.speed) { tallyMod(s.speeds, race.speed); tallyMod(s.formats, teamSize(race)); }
   }
   if (s.races) {
     s.avg = sum / s.races;

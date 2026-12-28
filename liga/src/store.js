@@ -3,6 +3,7 @@ import * as db from './db.js';
 import { GAMES, gameOf, poolOf } from './data/games.js';
 import { DEFAULT_MODES, DEFAULT_SETTINGS, ME, MY_CHARACTER } from './data/defaults.js';
 import { THEMES } from './data/themes.js';
+import { modsError, RANDOM, rollMods, rollTeams, speedOf, teamsError, teamsFit } from './core/mods.js';
 import { League, raceError } from './core/league.js';
 import { assignPreferences, comVote, drawVote, FAVORITES, openPool } from './core/voting.js';
 import { itemLuck, simulateRace } from './core/simulate.js';
@@ -177,20 +178,22 @@ export async function endSeason(id) {
 
 // ---------- Turnier ----------
 
-export async function createTournament({ modeId, coms, races }) {
+export async function createTournament({ modeId, coms, races, mods }) {
   if (activeTournament()) fail('Es läuft bereits ein Turnier. Beende es zuerst.');
   const m = mode(modeId);
   if (!coms.length) fail('Wähle mindestens einen COM aus.');
   if (coms.length + 1 > 12) fail('Höchstens 12 Teilnehmer sind möglich.');
-  if (!(races >= 1 && races <= 96)) fail('Ein Turnier hat 1 bis 96 Rennen.');
+  if (!(Number.isInteger(races) && races >= 1 && races <= 96)) fail('Ein Turnier hat 1 bis 96 Rennen.');
+  const wrong = modsError(mods, coms.length + 1);
+  if (wrong) fail(wrong);
   const ops = [];
   const s = seasonAt(Date.now(), seasonCounts(), ops);
   const no = S.tournaments.reduce((n, t) => Math.max(n, t.no), 0) + 1;
   const t = {
-    id: uid(), no, name: `Turnier ${no}`, modeId, seasonId: s?.id ?? null, participants: [ME, ...coms], races, points: [...m.points],
+    id: uid(), no, name: `Turnier ${no}`, modeId, seasonId: s?.id ?? null, participants: [ME, ...coms], races, mods, points: [...m.points],
     tracks: poolOf(m), status: 'active', source: 'manual', pending: null, createdAt: Date.now(), finishedAt: null,
   };
-  t.pending = { votes: comVotes(t, coms, S.league, []), drawn: null };
+  t.pending = { votes: comVotes(t, coms, S.league, []), drawn: null, ...rollMods(mods, t.participants, rng) };
   ops.push(['tournaments', 'add', t]);
   await save(ops);
   S.tournaments.push(t);
@@ -246,7 +249,28 @@ export async function setOpponents(id, coms) {
   } else {
     votes = [...votes.filter(v => coms.includes(v.p)), ...comVotes(t, added, S.league, racesOf(id).map(r => r.trackId)), ...votes.filter(v => v.p === ME)];
   }
-  return putTournament({ ...t, participants: [ME, ...coms], pending: { ...t.pending, votes } });
+  const participants = [ME, ...coms];
+  let { teams } = t.pending;
+  if (teams && added.length === removed.length) teams = teams.map(g => g.map(p => (removed.includes(p) ? added[removed.indexOf(p)] : p)));
+  else if (teams && teamsFit(teams[0].length, participants.length)) teams = rollTeams(participants, teams[0].length, rng);
+  else if (teams && t.mods.team === RANDOM) teams = null;
+  else if (teams) fail(modsError(t.mods, participants.length));
+  return putTournament({ ...t, participants, pending: { ...t.pending, votes, teams } });
+}
+
+/** Lost Geschwindigkeit und Teams des anstehenden Rennens neu aus, soweit sie auf Zufall stehen. */
+export async function rerollMods(id) {
+  const t = tournament(id);
+  if (t.status !== 'active') fail('Dieses Turnier ist schon beendet.');
+  return putTournament({ ...t, pending: { ...t.pending, ...rollMods(t.mods, t.participants, rng, t.pending.teams) } });
+}
+
+export async function setTeams(id, teams) {
+  const t = tournament(id);
+  if (t.status !== 'active') fail('Dieses Turnier ist schon beendet.');
+  const wrong = teamsError(teams, t.participants);
+  if (wrong) fail(wrong);
+  return putTournament({ ...t, pending: { ...t.pending, teams } });
 }
 
 export async function submitResult(tournamentId, order) {
@@ -258,11 +282,12 @@ export async function submitResult(tournamentId, order) {
   const r = {
     id: uid(), seq: nextSeq(), ts: Date.now(), modeId: t.modeId, seasonId: t.seasonId, tournamentId: t.id, no, slot: `${t.id}:${no}`,
     trackId: t.pending.votes[t.pending.drawn].trackId, source: 'manual', votes: t.pending.votes, drawn: t.pending.drawn, results: table(order, t.points),
+    speed: t.pending.speed ?? null, teams: t.pending.teams ?? null,
   };
   assertRace(r);
   const finished = done.length + 1 >= t.races;
   const next = { ...t, status: finished ? 'done' : 'active', finishedAt: finished ? r.ts : null, pending: null };
-  if (!finished) next.pending = { votes: comVotes(t, t.participants.slice(1), S.league, [...done.map(x => x.trackId), r.trackId]), drawn: null };
+  if (!finished) next.pending = { votes: comVotes(t, t.participants.slice(1), S.league, [...done.map(x => x.trackId), r.trackId]), drawn: null, ...rollMods(t.mods, t.participants, rng, r.teams) };
   await putTournament(next, [['races', 'add', r]]);
   S.races.push(r);
   S.league.apply(r);
@@ -310,11 +335,13 @@ export async function deleteRace(id) {
 
 // ---------- Simulation ----------
 
-export async function simulate({ modeId, coms, size, count, unit, tracks }) {
+export async function simulate({ modeId, coms, size, count, unit, tracks, mods }) {
   const m = mode(modeId);
   if (coms.length < 2) fail('Wähle mindestens zwei COMs aus.');
   if (!tracks.length) fail('Wähle mindestens eine Strecke aus.');
   if (!(size >= 2 && size <= 12)) fail('Ein Rennen hat 2 bis 12 Fahrer.');
+  const wrong = modsError(mods, Math.min(size, coms.length));
+  if (wrong) fail(wrong);
   const perUnit = unit === 'tournament' ? m.races : 1;
   const total = count * perUnit;
   if (!(Number.isInteger(count) && count >= 1 && total <= 5000)) fail('Pro Durchlauf sind 1 bis 5.000 Rennen möglich.');
@@ -335,13 +362,16 @@ export async function simulate({ modeId, coms, size, count, unit, tracks }) {
       if (unit === 'tournament') {
         no++;
         Object.assign(t, {
-          id: uid(), no, name: `Turnier ${no}`, seasonId: s?.id ?? null, participants: field, races: perUnit, points: [...m.points],
+          id: uid(), no, name: `Turnier ${no}`, seasonId: s?.id ?? null, participants: field, races: perUnit, mods, points: [...m.points],
           status: 'done', source: 'sim', batch, pending: null, createdAt: now, finishedAt: now,
         });
         ops.push(['tournaments', 'add', t]);
       }
       const played = [];
+      let teams = null;
       for (let i = 1; i <= perUnit; i++) {
+        const roll = rollMods(mods, field, rng, teams);
+        ({ teams } = roll);
         const votes = comVotes(t, field, S.league, played);
         const drawn = drawVote(votes, rng);
         const { trackId } = votes[drawn];
@@ -349,8 +379,8 @@ export async function simulate({ modeId, coms, size, count, unit, tracks }) {
           const { rating } = S.league.board(modeId).players.get(id);
           return { id, mmr: rating.mmr, trend: rating.trend, prefs: player(id).prefs, book: S.league.trackBook.get(`${modeId}|${id}|${trackId}`) };
         });
-        const order = simulateRace({ drivers, trackId, pool: tracks, scale, luck, cfg: S.settings.sim }, rng).map(d => d.id);
-        const r = { id: uid(), seq: seq++, ts: now, modeId, seasonId: s?.id ?? null, tournamentId: t.id, trackId, source: 'sim', batch, votes, drawn, results: table(order, m.points) };
+        const order = simulateRace({ drivers, trackId, pool: tracks, scale, luck: luck * speedOf(roll.speed).noise, cfg: S.settings.sim }, rng).map(d => d.id);
+        const r = { id: uid(), seq: seq++, ts: now, modeId, seasonId: s?.id ?? null, tournamentId: t.id, trackId, source: 'sim', batch, votes, drawn, results: table(order, m.points), ...roll };
         if (t.id) { r.no = i; r.slot = `${t.id}:${i}`; }
         assertRace(r);
         S.league.apply(r); // die nächste Simulation braucht den neuen Stand

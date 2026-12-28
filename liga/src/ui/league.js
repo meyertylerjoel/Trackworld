@@ -3,11 +3,11 @@ import * as store from '../store.js';
 import { S, activeModes, activeTournament, comIds, currentSeason, mode, player, season } from '../store.js';
 import { ME } from '../data/defaults.js';
 import { track } from '../data/games.js';
-import { headToHead, filterRaces, playerStats, seasonTable, SEASON_CRITERIA } from '../core/stats.js';
+import { filterRaces, playerStats, seasonTable, SEASON_CRITERIA } from '../core/stats.js';
 import { trackForm } from '../core/voting.js';
 import { act, closeDialog, confirmDialog, csv, date, dec, delta, dialog, esc, num, pct, signed, toast } from './dom.js';
 import { U, go, render, selectedMode } from './state.js';
-import { badge, empty, head, avatar, modeSelect, nameOf, option, place, progress, raceList, rank, stat, tabs, trackName, who } from './parts.js';
+import { badge, empty, fold, head, avatar, modeSelect, nameOf, option, place, progress, raceList, rank, stat, tabs, trackName, who } from './parts.js';
 import { lineChart, mmrPoints, placesChart, road, SERIES } from './charts.js';
 import { tournamentList, trackPicker } from './play.js';
 
@@ -20,23 +20,13 @@ export function dashboard() {
   const table = S.league.standings(m.id);
   const pos = table.findIndex(x => x.id === ME) + 1;
   const running = activeTournament();
-  const all = playerStats(ME, S.races, hist());
   const mine = S.races.filter(r => r.source === 'manual');
-  const lastT = S.tournaments.filter(t => t.source === 'manual' && t.status === 'done').at(-1);
-  const sims = S.races.filter(r => r.source === 'sim');
   const s = currentSeason();
-  const rivals = comIds().map(id => ({ id, d: headToHead(ME, id, S.races.filter(r => r.modeId === m.id), hist()), mmr: S.league.player(m.id, id).mmr }))
-    .sort((a, b) => (b.d.races ? b.d.winsB / b.d.races : -1) - (a.d.races ? a.d.winsB / a.d.races : -1) || b.mmr - a.mmr).slice(0, 4);
-  return `<section class="hero"><div class="hero-top"><div class="hero-me">${badge(p.step, 76)}<div><p class="hero-pos">${p.games ? `Platz ${pos} <small>von ${table.filter(x => x.games).length}</small>` : 'Noch ohne Platzierung'}</p><h1><b>${num(p.mmr)}</b> MMR ${p.games ? delta(p.last) : ''}</h1><p>${esc(p.step.label)}${p.games ? `, Unsicherheit ±${num(p.rd)}` : ', noch keine Rennen'}</p></div></div><div class="hero-cta">${modeSelect()}${running ? `<a class="btn primary big" href="#/turnier/${running.id}">${esc(running.name)} fortsetzen</a>` : '<a class="btn primary big" href="#/spielen">Turnier starten</a>'}<button class="btn" data-act="sim-again">COMs simulieren</button></div></div>${progress(p)}${road(m.id)}</section>
+  const top = table.filter(x => x.games).slice(0, 8);
+  return `<section class="hero"><div class="hero-top"><a class="hero-me" href="#/spieler/${ME}">${badge(p.step, 76)}<div><p class="hero-pos">${p.games ? `Platz ${pos} <small>von ${table.filter(x => x.games).length}</small>` : 'Noch ohne Platzierung'}</p><h1><b>${num(p.mmr)}</b> MMR ${p.games ? delta(p.last) : ''}</h1><p>${esc(nameOf(ME))}, ${esc(p.step.label)}</p></div></a><div class="hero-cta">${modeSelect()}${running ? `<a class="btn primary big" href="#/turnier/${running.id}">${esc(running.name)} fortsetzen</a>` : '<a class="btn primary big" href="#/spielen">Turnier starten</a>'}</div></div>${progress(p)}${road(m.id)}</section>
   ${s ? `<a class="season-line" href="#/saison/${s.id}"><strong>${esc(s.name)}</strong> ${seasonProgress(s)}</a>` : ''}
-  <div class="stats">${stat('Rennen insgesamt', num(S.races.length), `${num(mine.length)} eingetragen, ${num(sims.length)} simuliert`)}${stat('Meine Siege', num(all.wins), all.races ? `${pct(all.wins / all.races)} meiner Rennen` : '')}${stat('Mein Ø Platz', dec(all.avg), all.races ? `aus ${num(all.races)} Rennen` : '')}${stat('Höchste MMR', num(p.peak), `${esc(p.peakStep.label)} im Modus ${esc(m.name)}`)}${stat('Längste Siegesserie', num(all.streak), all.topGain ? `Bester Zuwachs ${signed(all.topGain.delta)}` : '')}</div>
-  <div class="cols wide-left"><section class="panel"><h2>Meine MMR im Modus ${esc(m.name)}</h2>${lineChart([{ name: nameOf(ME), color: SERIES[0], points: withNow(ME, m.id) }], { height: 290 })}</section>
-  <section class="panel"><h2>Meine Spielmodi</h2><table class="data slim"><tbody>${activeModes().map(x => { const q = S.league.player(x.id, ME); const at = S.league.standings(x.id).findIndex(y => y.id === ME) + 1; return `<tr><td>${badge(q.step, 24)}</td><td><button class="link plain" data-act="pick-mode" data-id="${esc(x.id)}">${esc(x.name)}</button><small>${q.games ? `Platz ${at}, ${num(q.games)} Rennen` : 'Noch nicht gefahren'}</small></td><td class="n"><b>${num(q.mmr)}</b></td></tr>`; }).join('')}</tbody></table></section></div>
-  <div class="cols"><div><section class="panel"><h2>Meine letzten Rennen</h2>${mine.length ? raceList(mine.slice(-5).reverse()) : empty('Noch kein Rennen gefahren', 'Starte ein Turnier, spiele das erste Rennen auf der Switch und trage das Ergebnis ein.')}</section>
-  <section class="panel"><h2>Stärkste Gegner</h2><table class="data slim"><tbody>${rivals.map(r => `<tr><td>${who(r.id)}</td><td class="n">${num(r.mmr)}</td><td class="n">${r.d.races ? `schlägt dich in ${pct(r.d.winsB / r.d.races)}` : 'noch kein Duell'}</td></tr>`).join('')}</tbody></table></section>
-  <section class="panel"><h2>Neueste Simulationen</h2>${sims.length ? raceList(sims.slice(-4).reverse()) : empty('Noch nichts simuliert', 'Lass die COMs gegeneinander fahren, dann entwickelt sich die Liga auch ohne dich.')}</section></div>
-  <section class="panel"><h2>COM-Rangliste</h2>${ladder(S.league.standings(m.id, comIds()).slice(0, 12))}<a class="link" href="#/ranglisten">Ganze Rangliste ansehen</a></section></div>
-  ${lastT ? `<section class="panel"><h2>Letztes Turnier</h2>${tournamentList([lastT])}</section>` : ''}`;
+  <div class="cols"><section class="panel"><h2>Deine letzten Rennen</h2>${mine.length ? raceList(mine.slice(-5).reverse()) : empty('Noch kein Rennen gefahren', 'Starte ein Turnier, fahr das erste Rennen auf der Switch und trag das Ergebnis ein.')}</section>
+  <section class="panel"><h2>Rangliste</h2>${top.length ? ladder(top) : empty('Noch keine Platzierungen', 'Simuliere ein paar Rennen, dann entwickelt sich die Liga auch ohne dich.', '<button class="btn" data-act="sim-again">COMs simulieren</button>')}${top.length ? '<a class="link" href="#/ranglisten">Alle Fahrer ansehen</a>' : ''}</section></div>`;
 }
 /** Verlauf bis heute; ein Saisonreset nach dem letzten Rennen erscheint als letzter Punkt. */
 const withNow = (id, modeId) => {
@@ -70,32 +60,27 @@ function rankingRows() {
   rows.sort((a, b) => (b.games > 0) - (a.games > 0) || (get(a) - get(b)) * base * f.dir || b.mmr - a.mmr);
   return { f, rows };
 }
+const MAIN_COLS = ['mmr', 'last', 'avg', 'wins', 'races'];
 export function rankings() {
   const { f, rows } = rankingRows();
+  const q = (U.comQuery ?? '').toLowerCase();
+  const all = U.open?.rank;
+  const cols = COLS.filter(c => all || MAIN_COLS.includes(c[0]) || c[0] === f.key);
   const sel = (key, label, opts) => `<label class="field inline"><span>${label}</span><select data-change="rank-filter" data-key="${key}">${opts}</select></label>`;
-  return `${head('Ranglisten', '<button class="btn" data-act="csv-ranking">Als CSV sichern</button>', f.scope ? '' : 'Die Gesamt-MMR ist der nach Rennen gewichtete Schnitt aller Spielmodi.')}
-  <div class="filters">${sel('scope', 'Wertung', option('', 'Gesamt', f.scope) + activeModes().map(m => option(m.id, m.name, f.scope)).join(''))}${sel('group', 'Fahrer', option('alle', 'Alle', f.group) + option('coms', 'Nur COMs', f.group))}${sel('key', 'Sortiert nach', COLS.map(c => option(c[0], c[1], f.key)).join(''))}${sel('source', 'Rennen', option('', 'Alle', f.source) + option('manual', 'Eingetragen', f.source) + option('sim', 'Simuliert', f.source))}${S.seasons.length ? sel('seasonId', 'Saison', option('', 'Alle', f.seasonId) + S.seasons.map(s => option(s.id, s.name, f.seasonId)).join('')) : ''}</div>
-  <section class="panel flush"><div class="scroll"><table class="data ranking"><thead><tr><th>Platz</th><th>Fahrer</th><th class="opt">Rang</th>${COLS.map(c => `<th class="n" aria-sort="${f.key === c[0] ? (c[4] * f.dir > 0 ? 'ascending' : 'descending') : 'none'}"><button data-act="rank-sort" data-key="${c[0]}">${c[1]}</button></th>`).join('')}</tr></thead><tbody>${rows.map((r, i) => `<tr class="${r.id === ME ? 'mine' : ''}${r.games ? '' : ' dim'}"><td>${r.games ? place(i + 1) : '–'}</td><td>${who(r.id, { size: 32 })}</td><td class="opt">${rank(r.step)}</td>${COLS.map(c => `<td class="n${f.key === c[0] ? ' sorted' : ''}">${c[3](c[2](r))}</td>`).join('')}</tr>`).join('')}</tbody></table></div></section>
+  const shown = rows.map((r, i) => ({ r, i })).filter(({ r }) => nameOf(r.id).toLowerCase().includes(q));
+  return `${head('Rangliste', sel('scope', 'Spielmodus', option('', 'Alle Modi zusammen', f.scope) + activeModes().map(m => option(m.id, m.name, f.scope)).join('')), f.scope ? '' : 'Die Gesamt-MMR ist der nach Rennen gewichtete Schnitt aller Spielmodi.')}
+  <div class="search"><input id="com-q" type="search" placeholder="Fahrer suchen" aria-label="Fahrer suchen" value="${esc(U.comQuery ?? '')}" data-input="com-q"></div>
+  ${fold('rank', 'Filter und weitere Werte', `<div class="filters">${sel('group', 'Fahrer', option('alle', 'Alle', f.group) + option('coms', 'Nur COMs', f.group))}${sel('key', 'Sortiert nach', COLS.map(c => option(c[0], c[1], f.key)).join(''))}${sel('source', 'Rennen', option('', 'Alle', f.source) + option('manual', 'Eingetragen', f.source) + option('sim', 'Simuliert', f.source))}${S.seasons.length ? sel('seasonId', 'Saison', option('', 'Alle', f.seasonId) + S.seasons.map(s => option(s.id, s.name, f.seasonId)).join('')) : ''}<button class="btn" data-act="csv-ranking">Als CSV sichern</button></div>`)}
+  ${shown.length ? `<section class="panel flush"><div class="scroll"><table class="data ranking"><thead><tr><th>Platz</th><th>Fahrer</th><th class="opt">Rang</th>${cols.map(c => `<th class="n" aria-sort="${f.key === c[0] ? (c[4] * f.dir > 0 ? 'ascending' : 'descending') : 'none'}"><button data-act="rank-sort" data-key="${c[0]}">${c[1]}</button></th>`).join('')}</tr></thead><tbody>${shown.map(({ r, i }) => `<tr class="${r.id === ME ? 'mine' : ''}${r.games ? '' : ' dim'}"><td>${r.games ? place(i + 1) : '–'}</td><td>${who(r.id, { size: 32 })}</td><td class="opt">${rank(r.step)}</td>${cols.map(c => `<td class="n${f.key === c[0] ? ' sorted' : ''}">${c[3](c[2](r))}</td>`).join('')}</tr>`).join('')}</tbody></table></div></section>` : empty('Kein Fahrer gefunden', 'Prüfe die Schreibweise oder leere die Suche.')}
   ${f.source ? '<p class="muted">Siege, Plätze, Punkte und Zuwachs zählen nur die gewählten Rennen. Die MMR selbst entsteht immer aus allen.</p>' : ''}`;
 }
+act('com-q', el => { U.comQuery = el.value; render(); });
 act('rank-filter', el => { U.rank[el.dataset.key] = el.value; if (el.dataset.key === 'key') U.rank.dir = 1; render(); });
 act('rank-sort', el => { const f = U.rank; f.dir = f.key === el.dataset.key ? -f.dir : 1; f.key = el.dataset.key; render(); });
 act('csv-ranking', () => {
   const { f, rows } = rankingRows();
   csv(`Rangliste ${f.scope ? mode(f.scope).name : 'Gesamt'}`, [['Platz', 'Fahrer', 'Rang', ...COLS.map(c => c[1])], ...rows.map((r, i) => [i + 1, nameOf(r.id), r.step.label, ...COLS.map(c => { const v = c[2](r); return v === 99 && c[0] === 'avg' ? '' : v; })])]);
 });
-
-// ---------- COMs ----------
-export function comsPage() {
-  const m = selectedMode(), q = (U.comQuery ?? '').toLowerCase();
-  const races = S.races.filter(r => r.modeId === m.id);
-  const list = S.league.standings(m.id, comIds()).map((p, i) => ({ p, i })).filter(({ p }) => nameOf(p.id).toLowerCase().includes(q));
-  return `${head('COMs', modeSelect(), `Deine ${comIds().length} Gegner aus Mario Kart 8 Deluxe. Jede startet mit derselben MMR, Unterschiede entstehen nur durch Ergebnisse.`)}<div class="search"><input id="com-q" type="search" placeholder="Figur suchen" aria-label="Figur suchen" value="${esc(U.comQuery ?? '')}" data-input="com-q"></div>${list.length ? `<div class="cards">${list.map(({ p, i }) => {
-    const s = playerStats(p.id, races, hist());
-    return `<a class="card" href="#/spieler/${p.id}"><div class="card-top">${avatar(player(p.id), 56)}<div><h2>${esc(nameOf(p.id))}</h2>${rank(p.step)}</div><span class="card-pos">${p.games ? i + 1 : ''}</span></div><dl><div><dt>MMR</dt><dd>${num(p.mmr)}</dd></div><div><dt>Siege</dt><dd>${s.wins}</dd></div><div><dt>Ø Platz</dt><dd>${dec(s.avg)}</dd></div><div><dt>Rennen</dt><dd>${num(s.races)}</dd></div></dl><p>Fährt gern ${player(p.id).prefs.favorites.slice(0, 2).map(t => esc(track(t).full)).join(' und ')}</p></a>`;
-  }).join('')}</div>` : empty('Keine Figur gefunden', 'Prüfe die Schreibweise oder leere die Suche.')}`;
-}
-act('com-q', el => { U.comQuery = el.value; render(); });
 
 // ---------- Profil ----------
 const spread = places => {
@@ -106,8 +91,8 @@ const spread = places => {
 };
 export function profile(id) {
   const p = player(id);
-  if (!p) return empty('Fahrer nicht gefunden', 'Diesen Fahrer gibt es in der Liga nicht.', '<a class="btn" href="#/coms">Zu den COMs</a>');
-  const m = selectedMode();
+  if (!p) return empty('Fahrer nicht gefunden', 'Diesen Fahrer gibt es in der Liga nicht.', '<a class="btn" href="#/ranglisten">Zur Rangliste</a>');
+  const m = selectedMode(), view = U.tab.profile ?? 'form';
   const races = S.races.filter(r => r.modeId === m.id);
   const s = playerStats(id, races, hist()), all = playerStats(id, S.races, hist());
   const now = S.league.player(m.id, id);
@@ -126,14 +111,14 @@ export function profile(id) {
   const tl = (list, none) => (list.length ? `<table class="data slim"><tbody>${list.map(t => `<tr><td>${trackName(t.trackId)}</td><td class="n">Ø ${dec(t.avg)}</td><td class="n">${t.n} Rennen</td></tr>`).join('')}</tbody></table>` : `<p class="muted">${none}</p>`);
   return `<header class="page-head profile-head">${avatar(p, 92)}<div><h1>${esc(p.name)}</h1><p>${p.former ? 'Fährt nicht mehr mit,' : now.games ? `Platz ${pos}` : 'Noch nicht gefahren'} im Modus ${esc(m.name)}</p></div><div class="page-tools">${modeSelect()}<a class="btn" href="#/statistiken/vergleich/${id}">Vergleichen</a></div></header>
   <section class="hero slim"><div class="hero-me">${badge(now.step, 64)}<div><h2><b>${num(now.mmr)}</b> MMR ${now.games ? delta(now.last) : ''}</h2><p>${esc(now.step.label)}, Unsicherheit ±${num(now.rd)}</p></div></div>${progress(now)}</section>
-  <div class="stats">${stat('Rennen', num(s.races), `${num(s.manual)} eingetragen, ${num(s.sim)} simuliert`)}${stat('Turniere', num(s.tournaments.size))}${stat('Siege', num(s.wins), s.races ? pct(s.wins / s.races) : '')}${stat('Podiumsplätze', num(s.podiums), s.races ? pct(s.podiums / s.races) : '')}${stat('Ø Platz', dec(s.avg))}${stat('MMR-Rekord', num(now.peak), esc(now.peakStep.label))}</div>
+  ${tabs('profile', [['form', 'Form'], ['strecken', 'Strecken'], ['rekorde', 'Rekorde']], view)}
+  ${view === 'form' ? `<div class="stats">${stat('Ø Platz', dec(s.avg))}${stat('Siege', num(s.wins), s.races ? pct(s.wins / s.races) : '')}${stat('Top 3', num(s.podiums), s.races ? pct(s.podiums / s.races) : '')}${stat('Rennen', num(s.races))}${s.teamRaces ? stat('Teamsiege', num(s.teamWins), `in ${num(s.teamRaces)} Teamrennen`) : ''}</div>
   <section class="panel"><h2>MMR-Verlauf</h2>${lineChart([{ name: p.name, color: SERIES[0], points: withNow(id, m.id) }])}</section>
-  <div class="cols"><section class="panel"><h2>Platzierungen</h2>${placesChart(s.places)}</section><section class="panel"><h2>Alle Spielmodi</h2><table class="data slim"><tbody>${activeModes().map(x => { const q = S.league.player(x.id, id); return `<tr><td>${rank(q.step, 22)}</td><td>${esc(x.name)}</td><td class="n">${num(q.games)} Rennen</td><td class="n"><b>${num(q.mmr)}</b></td></tr>`; }).join('')}</tbody></table></section></div>
-  <div class="cols"><section class="panel"><h2>Starke Strecken</h2>${tl(good, 'Ab zwei Rennen auf derselben Strecke zeigt sich hier, wo es besser läuft als erwartet.')}</section><section class="panel"><h2>Schwache Strecken</h2>${tl(bad, 'Noch keine Strecke mit wiederholt schwächeren Ergebnissen.')}</section></div>
-  <div class="cols">${p.com && !p.former ? `<section class="panel"><div class="split"><h2>Lieblingsstrecken</h2><button class="btn" data-act="edit-favs" data-id="${id}">Ändern</button></div><ul class="plain-list">${p.prefs.favorites.map(t => `<li>${trackName(t)}<small>${s.votes.get(t) ?? 0}-mal gewählt</small></li>`).join('')}</ul></section>` : ''}<section class="panel"><h2>Am häufigsten gewählt</h2>${votes.length ? `<ul class="plain-list">${votes.map(([t, n]) => `<li>${trackName(t)}<small>${n}-mal</small></li>`).join('')}</ul>` : '<p class="muted">Noch keine Abstimmung in diesem Modus.</p>'}</section>
-  <section class="panel"><h2>Einschätzung</h2>${facts.length ? `<ul class="notes">${facts.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '<p class="muted">Nach den ersten Rennen steht hier, was die Ergebnisse verraten.</p>'}</section></div>
-  <section class="panel"><h2>Rekorde über alle Modi</h2>${records(all)}</section>
-  ${mine.length ? `<section class="panel"><h2>Letzte Rennen</h2>${raceList(mine.slice(-8).reverse(), id)}</section>` : ''}`;
+  <div class="cols"><section class="panel"><h2>Platzierungen</h2>${placesChart(s.places)}</section><section class="panel"><h2>Einschätzung</h2>${facts.length ? `<ul class="notes">${facts.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '<p class="muted">Nach den ersten Rennen steht hier, was die Ergebnisse verraten.</p>'}</section></div>
+  ${mine.length ? `<section class="panel"><h2>Letzte Rennen</h2>${raceList(mine.slice(-8).reverse(), id)}</section>` : ''}` : ''}
+  ${view === 'strecken' ? `  <div class="cols"><section class="panel"><h2>Starke Strecken</h2>${tl(good, 'Ab zwei Rennen auf derselben Strecke zeigt sich hier, wo es besser läuft als erwartet.')}</section><section class="panel"><h2>Schwache Strecken</h2>${tl(bad, 'Noch keine Strecke mit wiederholt schwächeren Ergebnissen.')}</section></div>
+  <div class="cols">${p.com && !p.former ? `<section class="panel"><div class="split"><h2>Lieblingsstrecken</h2><button class="btn" data-act="edit-favs" data-id="${id}">Ändern</button></div><ul class="plain-list">${p.prefs.favorites.map(t => `<li>${trackName(t)}<small>${s.votes.get(t) ?? 0}-mal gewählt</small></li>`).join('')}</ul></section>` : ''}<section class="panel"><h2>Am häufigsten gewählt</h2>${votes.length ? `<ul class="plain-list">${votes.map(([t, n]) => `<li>${trackName(t)}<small>${n}-mal</small></li>`).join('')}</ul>` : '<p class="muted">Noch keine Abstimmung in diesem Modus.</p>'}</section></div>` : ''}
+  ${view === 'rekorde' ? `<section class="panel"><h2>Rekorde über alle Modi</h2>${records(all)}</section><section class="panel"><h2>Alle Spielmodi</h2><table class="data slim"><tbody>${activeModes().map(x => { const q = S.league.player(x.id, id); return `<tr><td>${rank(q.step, 22)}</td><td>${esc(x.name)}</td><td class="n">${num(q.games)} Rennen</td><td class="n"><b>${num(q.mmr)}</b></td></tr>`; }).join('')}</tbody></table></section>` : ''}`;
 }
 export const records = s => {
   const item = (label, value, race) => `<li><span>${label}</span><b>${value}</b>${race ? `<a href="#/rennen/${race.id}">${esc(track(race.trackId).full)}, ${date(race.ts)}</a>` : ''}</li>`;

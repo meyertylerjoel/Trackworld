@@ -4,7 +4,9 @@ import { ME } from '../data/defaults.js';
 import { character, cupOf, gameOf, track } from '../data/games.js';
 import { rankProgress } from '../core/ranks.js';
 import { dateTime, delta, esc, num, shownDelta } from './dom.js';
-import { selectedMode } from './state.js';
+import { formatName, speedOf, TEAMS, teamIndex } from '../core/mods.js';
+import { teamResult } from '../core/stats.js';
+import { U, selectedMode } from './state.js';
 
 const readable = hex => { const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)); return r * 0.299 + g * 0.587 + b * 0.114 > 140 ? '#14222c' : '#ffffff'; };
 
@@ -16,9 +18,15 @@ export function avatar(p, size = 32) {
   return `<svg class="avatar" width="${size}" height="${size}" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="20" fill="${esc(accent)}"/><circle cx="20" cy="20" r="16.5" fill="${esc(color)}"/><text x="20" y="26" text-anchor="middle" fill="${readable(color)}">${esc(short)}</text></svg>`;
 }
 
-export const who = (id, { size = 28, link = true, sub = '' } = {}) => {
+export const teamTag = i => `<span class="team-tag"><i style="background:${TEAMS[i].color}"></i>${TEAMS[i].name}</span>`;
+/** Kurztext der Modifikation, z. B. „200 cc, 3v3v3v3“; leer bei Rennen ohne Angabe. */
+export const modText = r => [r.speed && speedOf(r.speed).name, r.teams && formatName(r.teams[0].length, r.teams.flat().length)].filter(Boolean).join(', ');
+/** Auf- und zuklappbarer Bereich, der beim Neuzeichnen offen bleibt. */
+export const fold = (key, label, body) => `<button class="link fold" data-act="toggle" data-key="${key}" aria-expanded="${!!U.open?.[key]}">${esc(label)}</button>${U.open?.[key] ? body : ''}`;
+
+export const who = (id, { size = 28, link = true, sub = '', team = -1 } = {}) => {
   const p = player(id);
-  const inner = `${avatar(p, size)}<span class="who-name">${esc(p.name)}${sub ? `<small>${esc(sub)}</small>` : ''}</span>`;
+  const inner = `${avatar(p, size)}<span class="who-name">${esc(p.name)}${sub ? `<small>${esc(sub)}</small>` : ''}${team >= 0 ? teamTag(team) : ''}</span>`;
   const cls = `who${id === ME ? ' me' : ''}`;
   return link ? `<a class="${cls}" href="#/spieler/${esc(id)}">${inner}</a>` : `<span class="${cls}">${inner}</span>`;
 };
@@ -69,18 +77,18 @@ export function raceRow(r, focus = ME) {
   const mine = r.results.find(x => x.p === focus);
   const h = mine && S.league.history.get(r.id).get(focus);
   const t = tournament(r.tournamentId);
-  return `<li><a class="race-row" href="#/rennen/${r.id}"><span class="race-no">#${r.seq}</span><span class="race-main">${trackName(r.trackId, false)}<small>${esc(mode(r.modeId).name)}, ${t ? `${esc(t.name)}, Rennen ${r.no}` : 'Einzelrennen'}, ${dateTime(r.ts)}</small></span>${sourceTag(r.source)}<span class="race-win">${who(r.results[0].p, { size: 24, link: false })}</span><span class="race-me">${mine ? `${place(mine.pos)} ${delta(shownDelta(h))}` : ''}</span></a></li>`;
+  return `<li><a class="race-row" href="#/rennen/${r.id}"><span class="race-no">#${r.seq}</span><span class="race-main">${trackName(r.trackId, false)}<small>${esc(mode(r.modeId).name)}, ${modText(r) ? `${modText(r)}, ` : ''}${t ? `${esc(t.name)}, Rennen ${r.no}` : 'Einzelrennen'}, ${dateTime(r.ts)}</small></span>${sourceTag(r.source)}<span class="race-win">${who(r.results[0].p, { size: 24, link: false })}</span><span class="race-me">${mine ? `${place(mine.pos)} ${delta(shownDelta(h))}` : ''}</span></a></li>`;
 }
 export const raceList = (races, focus) => `<ul class="race-list">${races.map(r => raceRow(r, focus)).join('')}</ul>`;
 
 /** Ergebnistabelle eines Rennens mit MMR vorher, Änderung, nachher. */
-export function resultTable(r, { animate = false, aliases = {} } = {}) {
+export function resultTable(r, { animate = false, aliases = {}, full = false } = {}) {
   const hist = S.league.history.get(r.id);
-  return `<div class="scroll"><table class="data"><thead><tr><th>Platz</th><th>Fahrer</th><th class="n opt">Punkte</th><th class="n opt">Erwartet</th><th class="n">Vorher</th><th class="n">Änderung</th><th class="n">Nachher</th><th class="opt">Rang</th></tr></thead><tbody>${r.results.map(x => {
+  return `<div class="scroll"><table class="data"><thead><tr><th>Platz</th><th>Fahrer</th><th class="n opt">Punkte</th>${full ? '<th class="n opt">Erwartet</th><th class="n opt">Vorher</th>' : ''}<th class="n">Änderung</th><th class="n">MMR</th>${full ? '<th class="opt">Rang</th>' : ''}</tr></thead><tbody>${r.results.map(x => {
     const h = hist.get(x.p);
     const d = shownDelta(h);
     const move = h.rankAfter > h.rankBefore ? '<em class="move up">Aufstieg</em>' : h.rankAfter < h.rankBefore ? '<em class="move down">Abstieg</em>' : '';
-    return `<tr class="${x.p === ME ? 'mine' : ''}"><td>${place(x.pos)}</td><td>${who(x.p, { sub: aliases[x.p] ? `als ${aliases[x.p]}` : '' })}</td><td class="n opt">${x.pts}</td><td class="n opt">${h.expected.toFixed(1).replace('.', ',')}</td><td class="n">${num(h.before)}</td><td class="n">${delta(d)}</td><td class="n"><b${animate ? ` data-from="${Math.round(h.before)}" data-to="${Math.round(h.after)}"` : ''}>${num(h.after)}</b></td><td class="opt">${rank(S.league.steps[h.rankAfter], 22)} ${move}</td></tr>`;
+    return `<tr class="${x.p === ME ? 'mine' : ''}"><td>${place(x.pos)}</td><td>${who(x.p, { sub: aliases[x.p] ? `als ${aliases[x.p]}` : '', team: teamIndex(r.teams, x.p) })}</td><td class="n opt">${x.pts}</td>${full ? `<td class="n opt">${h.expected.toFixed(1).replace('.', ',')}</td><td class="n opt">${num(h.before)}</td>` : ''}<td class="n">${delta(d)}</td><td class="n"><b${animate ? ` data-from="${Math.round(h.before)}" data-to="${Math.round(h.after)}"` : ''}>${num(h.after)}</b></td>${full ? `<td class="opt">${rank(S.league.steps[h.rankAfter], 22)} ${move}</td>` : ''}</tr>`;
   }).join('')}</tbody></table></div>`;
 }
 
@@ -89,3 +97,7 @@ export function voteBoard(votes, drawn = null) {
   votes.forEach(v => counts.set(v.trackId, (counts.get(v.trackId) ?? 0) + 1));
   return `<ol class="tickets">${votes.map((v, i) => `<li class="ticket${i === drawn ? ' won' : ''}${v.p === ME ? ' mine' : ''}" data-ticket="${i}">${who(v.p, { size: 30, link: false })}${trackName(v.trackId, false)}${counts.get(v.trackId) > 1 ? `<span class="multi">${counts.get(v.trackId)} Stimmen</span>` : ''}</li>`).join('')}</ol>`;
 }
+
+/** Teamwertung als Liste; rows aus teamResult oder teamStandings. */
+export const teamTable = rows => `<ol class="teams">${rows.map((t, i) => `<li class="${t.ids.includes(ME) ? 'mine' : ''}" style="--team:${TEAMS[t.index].color}">${place(i + 1)}<strong>${TEAMS[t.index].name}</strong><span class="team-faces">${t.ids.map(id => `<span title="${esc(nameOf(id))}">${avatar(player(id), 26)}</span>`).join('')}</span><b>${num(t.points)}</b></li>`).join('')}</ol>`;
+export const raceTeams = r => (r.teams ? `<section class="panel"><h2>Teamwertung</h2>${teamTable(teamResult(r))}</section>` : '');

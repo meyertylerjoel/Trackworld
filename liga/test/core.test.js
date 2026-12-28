@@ -5,12 +5,13 @@ import { DEFAULT_MODES, DEFAULT_SETTINGS, ME, MMR_RULES, POINTS, RANKS } from '.
 import { newRating, rateRace } from '../src/core/mmr.js';
 import { moveRank, rankSteps, stepIndex } from '../src/core/ranks.js';
 import { League, raceError } from '../src/core/league.js';
+import { modsError, rollMods, RANDOM, SPEEDS } from '../src/core/mods.js';
 import { THEMES } from '../src/data/themes.js';
 import { MY_CHARACTER } from '../src/data/defaults.js';
 import { assignPreferences, comVote, drawVote, openPool, tally } from '../src/core/voting.js';
 import { itemLuck, simulateRace } from '../src/core/simulate.js';
 import { dealer, gauss, seededRng } from '../src/core/random.js';
-import { headToHead, playerStats, standingsOf } from '../src/core/stats.js';
+import { headToHead, playerStats, standingsOf, teamResult, teamStandings } from '../src/core/stats.js';
 
 const game = GAMES.mk8dx;
 const coms = game.characters.slice(0, 11).map(c => c.name);
@@ -216,4 +217,41 @@ test('Lieblingsstrecken: jeder COM hat sechs echte, verschiedene Strecken', () =
     assert.equal(new Set(list).size, 6, name);
     for (const t of list) assert.ok(full.has(t), `${name}: ${t}`);
   }
+});
+
+test('Teams: Kollegen nehmen sich keine MMR ab, Nullsumme bleibt', () => {
+  const entries = field(Array(12).fill(2000)).map((e, i) => ({ ...e, team: Math.floor(i / 6) })); // Team 0 belegt Platz 1 bis 6
+  const rows = rateRace(entries, MMR_RULES);
+  assert.ok(Math.abs(rows.reduce((s, r) => s + r.delta, 0)) < 1e-9);
+  assert.ok(Math.abs(rows[0].delta - rows[5].delta) < 1e-9 && rows[5].delta > 0 && rows[6].delta < 0);
+  for (const size of [2, 3, 4]) {
+    const out = rateRace(field([2600, 1500, 2100, 1900, 2000, 1800, 2300, 1700, 2050, 2200, 1650, 1950]).map((e, i) => ({ ...e, team: i % (12 / size) })), MMR_RULES);
+    assert.ok(Math.abs(out.reduce((s, r) => s + r.delta, 0)) < 1e-9, `${size}er-Teams`);
+    assert.ok(out[0].delta > 0 && out[11].delta < 0);
+  }
+});
+
+test('Teams: Wertung, Gleichstand und Prüfung', () => {
+  const [a, b, c, d] = ids;
+  const race = makeRace(1, [a, b, c, d], { teams: [[b, c], [a, d]], speed: '150' }); // 12+10 gegen 15+9
+  assert.deepEqual(teamResult(race).map(t => [t.index, t.points]), [[1, 24], [0, 22]]);
+  const tie = { ...race, results: race.results.map((r, i) => ({ ...r, pts: [4, 3, 2, 1][i] })) };
+  assert.equal(teamResult(tie)[0].index, 1);
+  assert.deepEqual(teamStandings([race, tie]).map(t => [t.index, t.points, t.wins]), [[1, 29, 2], [0, 27, 0]]);
+  const ctx = { playerIds: ids, trackIds: pool };
+  assert.equal(raceError(race, ctx), null);
+  for (const teams of [[[a, b], [c]], [[a, b], [c, c]], [[a, b, c, d]]]) assert.ok(raceError({ ...race, teams }, ctx));
+  const league = build([race]);
+  assert.equal(playerStats(a, [race], league.history).teamWins, 1);
+});
+
+test('Modifikationen: Zufall trifft alles, feste Teams bleiben zusammen', () => {
+  const rng = seededRng(3), seen = new Set();
+  for (let i = 0; i < 400; i++) { const m = rollMods({ speed: RANDOM, team: RANDOM }, ids, rng); seen.add(m.speed); seen.add(m.teams?.length ?? 0); }
+  assert.equal(seen.size, SPEEDS.length + 5);
+  const first = rollMods({ speed: '200', team: 3 }, ids, rng);
+  assert.equal(rollMods({ speed: '200', team: 3 }, ids, rng, first.teams).teams, first.teams);
+  assert.ok(modsError({ speed: '150', team: 6 }, 10));
+  assert.equal(modsError({ speed: '150', team: 6 }, 12), null);
+  for (let i = 0; i < 50; i++) assert.equal(rollMods({ speed: '50', team: RANDOM }, ids.slice(0, 7), rng).teams, null);
 });

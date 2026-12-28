@@ -23,7 +23,7 @@ export function dashboard() {
   const mine = S.races.filter(r => r.source === 'manual');
   const s = currentSeason();
   const top = table.filter(x => x.games).slice(0, 8);
-  return `<section class="hero"><div class="hero-top"><a class="hero-me" href="#/spieler/${ME}">${badge(p.step, 76)}<div><p class="hero-pos">${p.games ? `Platz ${pos} <small>von ${table.filter(x => x.games).length}</small>` : 'Noch ohne Platzierung'}</p><h1><b>${num(p.mmr)}</b> MMR ${p.games ? delta(p.last) : ''}</h1><p>${esc(nameOf(ME))}, ${esc(p.step.label)}</p></div></a><div class="hero-cta">${modeSelect()}${running ? `<a class="btn primary big" href="#/turnier/${running.id}">${esc(running.name)} fortsetzen</a>` : '<a class="btn primary big" href="#/spielen">Turnier starten</a>'}</div></div>${progress(p)}${road(m.id)}</section>
+  return `<section class="hero"><div class="hero-top"><a class="hero-me" href="#/spieler/${ME}">${badge(p.step, 76)}<div><p class="hero-pos">${p.games ? `Platz ${pos} <small>von ${table.filter(x => x.games).length}</small>` : 'Noch ohne Platzierung'}</p><h1><b>${num(p.mmr)}</b> MMR ${p.games ? delta(p.last) : ''}</h1><p>${esc(nameOf(ME))}, ${esc(p.step.label)}</p></div></a><div class="hero-cta">${modeSelect()}${running ? `<a class="btn primary big" href="#/turnier/${running.id}">${esc(running.name)} fortsetzen</a>` : '<a class="btn primary big" href="#/spielen">Turnier starten</a>'}</div></div><div class="hero-rank">${progress(p)}<button class="link" data-act="show-ranks">Alle Ränge</button></div>${road(m.id)}</section>
   ${s ? `<a class="season-line" href="#/saison/${s.id}"><strong>${esc(s.name)}</strong> ${seasonProgress(s)}</a>` : ''}
   <div class="cols"><section class="panel"><h2>Deine letzten Rennen</h2>${mine.length ? raceList(mine.slice(-5).reverse()) : empty('Noch kein Rennen gefahren', 'Starte ein Turnier, fahr das erste Rennen auf der Switch und trag das Ergebnis ein.')}</section>
   <section class="panel"><h2>Rangliste</h2>${top.length ? ladder(top) : empty('Noch keine Platzierungen', 'Simuliere ein paar Rennen, dann entwickelt sich die Liga auch ohne dich.', '<button class="btn" data-act="sim-again">COMs simulieren</button>')}${top.length ? '<a class="link" href="#/ranglisten">Alle Fahrer ansehen</a>' : ''}</section></div>`;
@@ -60,6 +60,17 @@ function rankingRows() {
   rows.sort((a, b) => (b.games > 0) - (a.games > 0) || (get(a) - get(b)) * base * f.dir || b.mmr - a.mmr);
   return { f, rows };
 }
+/** Nötige MMR je Rang und Stufe, höchster Rang zuerst; die eigene Stufe ist markiert. */
+function rankTable(modeId) {
+  const { steps } = S.league;
+  const me = modeId ? S.league.player(modeId, ME) : S.league.overall(ME);
+  const cell = s => `<td class="n${s === me.step ? ' here' : ''}">${Number.isFinite(s.lo) ? num(Math.ceil(s.lo)) : 0}</td>${s.div === null ? '<td colspan="2"></td>' : ''}`;
+  const tiers = [...new Set(steps.map(s => s.tier))].reverse().map(t => steps.filter(s => s.tier === t));
+  return `<section class="panel"><h2>So viel MMR brauchst du</h2><p class="muted">Du hast ${num(me.mmr)} MMR und bist ${esc(me.step.label)}. ${me.step.hi === null ? 'Das ist der höchste Rang.' : `Ab ${num(Math.ceil(me.step.hi))} MMR steigst du auf.`}</p>
+  <table class="data rank-table"><thead><tr><th>Rang</th><th class="n">III</th><th class="n">II</th><th class="n">I</th></tr></thead><tbody>${tiers.map(t => `<tr class="${t.includes(me.step) ? 'mine' : ''}"><td><span class="rank">${badge(t.at(-1), 32)}<span>${esc(t[0].name)}</span></span></td>${t.map(cell).join('')}</tr>`).join('')}</tbody></table>
+  <p class="muted">Du steigst auf, sobald du den Wert erreichst. Zurück geht es erst, wenn du ${num(S.settings.demotionBuffer)} MMR unter die Grenze deiner Stufe fällst.</p></section>`;
+}
+act('show-ranks', () => { U.tab.ranking = 'raenge'; U.rank = null; go('#/ranglisten'); });
 const MAIN_COLS = ['mmr', 'last', 'avg', 'wins', 'races'];
 export function rankings() {
   const { f, rows } = rankingRows();
@@ -68,7 +79,9 @@ export function rankings() {
   const cols = COLS.filter(c => all || MAIN_COLS.includes(c[0]) || c[0] === f.key);
   const sel = (key, label, opts) => `<label class="field inline"><span>${label}</span><select data-change="rank-filter" data-key="${key}">${opts}</select></label>`;
   const shown = rows.map((r, i) => ({ r, i })).filter(({ r }) => nameOf(r.id).toLowerCase().includes(q));
-  return `${head('Rangliste', sel('scope', 'Spielmodus', option('', 'Alle Modi zusammen', f.scope) + activeModes().map(m => option(m.id, m.name, f.scope)).join('')), f.scope ? '' : 'Die Gesamt-MMR ist der nach Rennen gewichtete Schnitt aller Spielmodi.')}
+  const top = `${head('Rangliste', sel('scope', 'Spielmodus', option('', 'Alle Modi zusammen', f.scope) + activeModes().map(m => option(m.id, m.name, f.scope)).join('')), f.scope ? '' : 'Die Gesamt-MMR ist der nach Rennen gewichtete Schnitt aller Spielmodi.')}${tabs('ranking', [['fahrer', 'Fahrer'], ['raenge', 'Ränge']], U.tab.ranking ?? 'fahrer')}`;
+  if (U.tab.ranking === 'raenge') return top + rankTable(f.scope);
+  return `${top}
   <div class="search"><input id="com-q" type="search" placeholder="Fahrer suchen" aria-label="Fahrer suchen" value="${esc(U.comQuery ?? '')}" data-input="com-q"></div>
   ${fold('rank', 'Filter und weitere Werte', `<div class="filters">${sel('group', 'Fahrer', option('alle', 'Alle', f.group) + option('coms', 'Nur COMs', f.group))}${sel('key', 'Sortiert nach', COLS.map(c => option(c[0], c[1], f.key)).join(''))}${sel('source', 'Rennen', option('', 'Alle', f.source) + option('manual', 'Eingetragen', f.source) + option('sim', 'Simuliert', f.source))}${S.seasons.length ? sel('seasonId', 'Saison', option('', 'Alle', f.seasonId) + S.seasons.map(s => option(s.id, s.name, f.seasonId)).join('')) : ''}<button class="btn" data-act="csv-ranking">Als CSV sichern</button></div>`)}
   ${shown.length ? `<section class="panel flush"><div class="scroll"><table class="data ranking"><thead><tr><th>Platz</th><th>Fahrer</th><th class="opt">Rang</th>${cols.map(c => `<th class="n" aria-sort="${f.key === c[0] ? (c[4] * f.dir > 0 ? 'ascending' : 'descending') : 'none'}"><button data-act="rank-sort" data-key="${c[0]}">${c[1]}</button></th>`).join('')}</tr></thead><tbody>${shown.map(({ r, i }) => `<tr class="${r.id === ME ? 'mine' : ''}${r.games ? '' : ' dim'}"><td>${r.games ? place(i + 1) : '–'}</td><td>${who(r.id, { size: 32 })}</td><td class="opt">${rank(r.step)}</td>${cols.map(c => `<td class="n${f.key === c[0] ? ' sorted' : ''}">${c[3](c[2](r))}</td>`).join('')}</tr>`).join('')}</tbody></table></div></section>` : empty('Kein Fahrer gefunden', 'Prüfe die Schreibweise oder leere die Suche.')}

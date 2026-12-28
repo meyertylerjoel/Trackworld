@@ -1,0 +1,196 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { GAMES } from '../src/data/games.js';
+import { DEFAULT_MODES, DEFAULT_SETTINGS, ME, MMR_RULES, POINTS, RANKS } from '../src/data/defaults.js';
+import { newRating, rateRace } from '../src/core/mmr.js';
+import { moveRank, rankSteps, stepIndex } from '../src/core/ranks.js';
+import { League, raceError } from '../src/core/league.js';
+import { assignPreferences, comVote, drawVote, openPool, tally } from '../src/core/voting.js';
+import { itemLuck, simulateRace } from '../src/core/simulate.js';
+import { gauss, seededRng } from '../src/core/random.js';
+import { headToHead, playerStats, standingsOf } from '../src/core/stats.js';
+
+const game = GAMES.mk8dx;
+const coms = game.league.map(c => c.id);
+const ids = [ME, ...coms];
+const pool = game.tracks.map(t => t.id);
+const field = mmrs => mmrs.map((mmr, i) => ({ id: `p${i}`, pos: i + 1, rating: { ...newRating(MMR_RULES), mmr } }));
+const build = (races, extra = {}) => League.build({ playerIds: ids, modes: DEFAULT_MODES, seasons: [], settings: DEFAULT_SETTINGS, races, ...extra });
+const makeRace = (i, order, extra = {}) => ({
+  id: `r${i}`, seq: i, ts: i, modeId: 'standard', trackId: pool[i % 96], source: 'manual', seasonId: null, votes: [],
+  results: order.map((p, x) => ({ p, pos: x + 1, pts: POINTS[x] })), ...extra,
+});
+
+function simulate(count, seed, prefs = null) {
+  const rng = seededRng(seed);
+  prefs ??= Object.fromEntries(coms.map(id => [id, assignPreferences(pool, rng)]));
+  const league = build([]);
+  const races = [];
+  for (let i = 0; i < count; i++) {
+    const votes = coms.map(p => ({ p, trackId: comVote({ pool, prefs: prefs[p], bookOf: t => league.trackBook.get(`standard|${p}|${t}`), loyalty: 0.45 }, rng) }));
+    const trackId = votes[drawVote(votes, rng)].trackId;
+    const drivers = coms.map(id => { const r = league.player('standard', id).rating; return { id, mmr: r.mmr, trend: r.trend, prefs: prefs[id], book: league.trackBook.get(`standard|${id}|${trackId}`) }; });
+    const order = simulateRace({ drivers, trackId, pool, scale: 1000, cfg: DEFAULT_SETTINGS.sim }, rng).map(d => d.id);
+    const race = makeRace(i, order, { trackId, votes, source: 'sim' });
+    league.apply(race);
+    races.push(race);
+  }
+  return { league, races, prefs };
+}
+
+test('Streckenpool: 24 Cups, 96 eindeutige Strecken, 11 Ligafahrer', () => {
+  assert.equal(game.cups.length, 24);
+  assert.equal(new Set(pool).size, 96);
+  assert.equal(new Set(game.tracks.map(t => t.full)).size, 96);
+  assert.equal(coms.length, 11);
+  assert.ok(game.league.every(c => game.roster.includes(c.name)));
+});
+
+test('MMR: Nullsumme, Sieger verliert nie, starke Gegner bringen mehr', () => {
+  const mixed = field([2600, 1500, 2000, 1800, 2100, 1700]);
+  mixed[1].rating.sure = 200; mixed[0].rating.sure = 90; mixed[3].rating.trend = 0.3;
+  const out = rateRace(mixed, MMR_RULES);
+  assert.ok(Math.abs(out.reduce((s, r) => s + r.delta, 0)) < 1e-9);
+  assert.ok(out[0].delta > 0);
+  const underdog = rateRace(field([1500, ...Array(11).fill(2500)]), MMR_RULES)[0];
+  const favorite = rateRace(field([2500, ...Array(11).fill(1500)]), MMR_RULES)[0];
+  assert.ok(underdog.delta > 5 * favorite.delta);
+  assert.ok(Math.abs(rateRace(field(Array(12).fill(2000)), MMR_RULES)[0].expected - 6.5) < 1e-9);
+});
+
+test('MMR: Ein Ausreißer bewegt erfahrene Fahrer wenig, ein Trend deutlich mehr', () => {
+  const vet = { mmr: 2000, sure: 200, trend: 0 };
+  const one = rateRace(Array.from({ length: 12 }, (_, i) => ({ id: i, pos: i + 1, rating: vet })), MMR_RULES);
+  assert.ok(Math.abs(one[0].delta) < 25);
+  const trending = rateRace(Array.from({ length: 12 }, (_, i) => ({ id: i, pos: i + 1, rating: i ? vet : { ...vet, trend: 0.25 } })), MMR_RULES);
+  assert.ok(trending[0].delta > one[0].delta * 1.2);
+});
+
+test('MMR: Echte, verrauschte Leistungsunterschiede pendeln sich nicht ein', () => {
+  const rng = seededRng(7);
+  const skill = Object.fromEntries(ids.map((id, i) => [id, (i - 5.5) * 60])); // ±330
+  const league = build([]);
+  const sums = Object.fromEntries(ids.map(id => [id, 0]));
+  for (let i = 0; i < 4000; i++) {
+    const order = ids.map(id => [id, skill[id] + gauss(rng) * 557]).sort((a, b) => b[1] - a[1]).map(x => x[0]);
+    league.apply(makeRace(i, order));
+    if (i >= 500) ids.forEach(id => { sums[id] += league.player("standard", id).mmr / 3500; });
+  }
+  for (const id of ids) assert.ok(Math.abs(sums[id] - 2000 - skill[id]) < 60, `${id}: ${sums[id]} statt ${2000 + skill[id]}`);
+});
+
+test('Ränge: Grenzen lückenlos, Abstiegsschutz greift', () => {
+  const steps = rankSteps(RANKS);
+  assert.equal(steps.length, 31);
+  for (let i = 1; i < steps.length; i++) assert.ok(steps[i].lo > steps[i - 1].lo);
+  assert.equal(steps[stepIndex(2000, steps)].name, 'Gold');
+  const gold3 = stepIndex(1900, steps);
+  assert.equal(moveRank(gold3, 1880, steps, 30), gold3);
+  assert.equal(moveRank(gold3, 1860, steps, 30), gold3 - 1);
+  assert.equal(stepIndex(-50, steps), 0);
+});
+
+test('Liga: Start gleich, Modi unabhängig, Korrektur rechnet alles Folgende neu', () => {
+  const start = build([]);
+  assert.ok(ids.every(id => start.player('nur-pilze', id).mmr === 2000));
+  const rev = [...ids].reverse();
+  const races = [makeRace(0, ids), makeRace(1, rev), makeRace(2, ids)];
+  const a = build(races);
+  assert.equal(a.player('nur-pilze', ME).mmr, 2000);
+  const fixed = [makeRace(0, rev), races[1], races[2]];
+  const b = build(fixed);
+  assert.notEqual(a.history.get('r2').get(ME).before, b.history.get('r2').get(ME).before);
+  const fresh = build([]);
+  fixed.forEach(r => fresh.apply(r));
+  assert.deepEqual(b.history, fresh.history);
+});
+
+test('Saison: voller, teilweiser und kein Reset', () => {
+  for (const [keep, expected] of [[0, () => 2000], [0.5, m => 2000 + (m - 2000) / 2], [1, m => m]]) {
+    const races = [makeRace(0, ids), makeRace(1, ids)];
+    const before = build(races).player('standard', ME).mmr;
+    const now = build(races, { seasons: [{ id: 's1', no: 1, keep, endedAt: null }] }).player('standard', ME).mmr;
+    assert.ok(Math.abs(now - expected(before)) < 1e-9);
+  }
+});
+
+test('Prüfung weist ungültige Rennen ab', () => {
+  const ctx = { playerIds: ids, trackIds: pool };
+  assert.equal(raceError(makeRace(0, ids), ctx), null);
+  const dup = makeRace(0, ids); dup.results[1].pos = 1;
+  assert.match(raceError(dup, ctx), /genau einmal/);
+  assert.match(raceError(makeRace(0, [ME, ME]), ctx), /doppelt/);
+  assert.match(raceError({ ...makeRace(0, ids), trackId: 'x' }, ctx), /Strecke/);
+});
+
+test('Abstimmung: Chancen entsprechen den Stimmen, Lieblingsstrecken bevorzugt aber nicht exklusiv', () => {
+  const rng = seededRng(3);
+  const votes = [...Array(3).fill('pilz-1'), ...pool.slice(10, 19)].map((trackId, i) => ({ p: ids[i], trackId }));
+  assert.equal(tally(votes)[0].chance, 0.25);
+  let hits = 0;
+  for (let i = 0; i < 20000; i++) if (votes[drawVote(votes, rng)].trackId === 'pilz-1') hits++;
+  assert.ok(Math.abs(hits / 20000 - 0.25) < 0.012);
+  const prefs = { ...assignPreferences(pool, rng), loyalty: 1 };
+  let fav = 0;
+  for (let i = 0; i < 5000; i++) if (prefs.favorites.includes(comVote({ pool, prefs, bookOf: () => null, loyalty: 0.45 }, rng))) fav++;
+  assert.ok(Math.abs(fav / 5000 - 0.45) < 0.03);
+  for (const small of [prefs.favorites.slice(0, 2), prefs.dislikes.slice(0, 2)]) assert.ok(small.includes(comVote({ pool: small, prefs, bookOf: () => null, loyalty: 0.45 }, rng)));
+  assert.deepEqual(openPool(['a', 'b'], ['a'], true), ['b']);
+  assert.deepEqual(openPool(['a'], ['a'], true), ['a']);
+});
+
+test('Simulation: Vorlieben und Streuung geben keinem COM einen Startvorteil', () => {
+  const rng = seededRng(11);
+  const prefs = Object.fromEntries(coms.map(id => [id, assignPreferences(pool, rng)]));
+  const sum = Object.fromEntries(coms.map(id => [id, 0]));
+  const N = 20000;
+  for (let i = 0; i < N; i++) {
+    const trackId = pool[i % 96];
+    simulateRace({ drivers: coms.map(id => ({ id, mmr: 2000, trend: 0, prefs: prefs[id] })), trackId, pool, scale: 1000, cfg: DEFAULT_SETTINGS.sim }, rng)
+      .forEach((d, x) => { sum[d.id] += (x + 1) / N; });
+  }
+  for (const id of coms) assert.ok(Math.abs(sum[id] - 6) < 0.1, `${id}: ${sum[id]}`);
+});
+
+test('Simulation: Unterschiede entstehen, bleiben bestehen und laufen nicht davon', () => {
+  let persistence = 0;
+  const seeds = [1, 2, 3, 4, 5, 6];
+  for (const seed of seeds) {
+    const { league, races } = simulate(2000, seed);
+    const m = league.standings('standard', coms).map(p => p.mmr);
+    const spread = m[0] - m.at(-1);
+    if (process.env.SHOW) console.log(seed, m.map(Math.round).join(' '));
+    assert.ok(spread > 300 && spread < 2400, `Spanne ${spread}`);
+    assert.ok(Math.abs(m.reduce((a, b) => a + b) / 11 - 2000) < 1e-6);
+    // Zusammenhang der MMR nach 1500 und nach 2000 Rennen
+    const at = i => coms.map(id => league.history.get(races[i].id).get(id).after - 2000);
+    const [a, b] = [at(1499), at(1999)];
+    const dot = (x, y) => x.reduce((s, v, i) => s + v * y[i], 0);
+    persistence += dot(a, b) / Math.sqrt(dot(a, a) * dot(b, b)) / seeds.length;
+  }
+  assert.ok(persistence > 0.35, `Zusammenhang ${persistence}`);
+});
+
+test('Item-Glück: ohne Items weniger Streuung', () => {
+  assert.ok(Math.abs(itemLuck(game.items, game.items.map(i => i.id)) - 1) < 1e-9);
+  assert.equal(itemLuck(game.items, []), 0.7);
+});
+
+test('Statistiken: Serien, Duelle, Turniertabelle', () => {
+  const races = [makeRace(0, ids), makeRace(1, ids), makeRace(2, [...ids].reverse())];
+  const { history } = build(races);
+  const s = playerStats(ME, races, history);
+  assert.deepEqual([s.races, s.wins, s.streak, s.worst, s.points, s.mode], [3, 2, 2, 12, 31, 1]);
+  const d = headToHead(ME, 'mario', races, history);
+  assert.deepEqual([d.winsA, d.winsB], [2, 1]);
+  assert.equal(standingsOf(races, history)[0].id, ME);
+});
+
+test('Leistung: 10.000 Rennen neu berechnen', () => {
+  const races = Array.from({ length: 10000 }, (_, i) => makeRace(i, i % 2 ? ids : [...ids].reverse()));
+  const t = performance.now();
+  build(races);
+  const ms = performance.now() - t;
+  if (process.env.SHOW) console.log('10k', ms);
+  assert.ok(ms < 3000, `${ms} ms`);
+});

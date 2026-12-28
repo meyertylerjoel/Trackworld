@@ -16,6 +16,7 @@ Ein 3D-Arcade-Rennspiel im Browser (Three.js), komplett auf Deutsch.
 - `index.html` – Startseite
 - `play.html` – das Spiel (eine einzige Datei, läuft offline)
 - `img/` – Screenshots
+- `liga.html` – Kart-Liga, eine eigenständige Turnier- und Ranglisten-App für Mario Kart 8 Deluxe (Quellcode und Doku in `liga/`)
 
 ## Danksagung
 - Monoposto nach einem Formel-Modell von Dil Afroze Ahmad

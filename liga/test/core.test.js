@@ -9,7 +9,7 @@ import { modsError, rollMods, RANDOM } from '../src/core/mods.js';
 import { THEMES } from '../src/data/themes.js';
 import { MY_CHARACTER } from '../src/data/defaults.js';
 import { assignPreferences, comVote, drawVote, openPool, tally } from '../src/core/voting.js';
-import { itemLuck, simulateRace } from '../src/core/simulate.js';
+import { dayForm, itemLuck, simulateRace } from '../src/core/simulate.js';
 import { dealer, gauss, seededRng } from '../src/core/random.js';
 import { sameTeams, headToHead, playerStats, standingsOf, teamResult, teamStandings } from '../src/core/stats.js';
 
@@ -29,10 +29,12 @@ function simulate(count, seed, prefs = null) {
   prefs ??= Object.fromEntries(coms.map(id => [id, assignPreferences(pool, rng)]));
   const league = build([]);
   const races = [];
+  let day;
   for (let i = 0; i < count; i++) {
+    if (i % 12 === 0) day = Object.fromEntries(coms.map(id => [id, dayForm(rng)]));
     const votes = coms.map(p => ({ p, trackId: comVote({ pool, prefs: prefs[p], bookOf: t => league.trackBook.get(`standard|${p}|${t}`), loyalty: 0.45 }, rng) }));
     const trackId = votes[drawVote(votes, rng)].trackId;
-    const drivers = coms.map(id => { const r = league.player('standard', id).rating; return { id, mmr: r.mmr, trend: r.trend, prefs: prefs[id], book: league.trackBook.get(`standard|${id}|${trackId}`) }; });
+    const drivers = coms.map(id => { const r = league.player('standard', id).rating; return { id, day: day[id], mmr: r.mmr, trend: r.trend, prefs: prefs[id], book: league.trackBook.get(`standard|${id}|${trackId}`) }; });
     const order = simulateRace({ drivers, trackId, pool, scale: 1000, cfg: DEFAULT_SETTINGS.sim }, rng).map(d => d.id);
     const race = makeRace(i, order, { trackId, votes, source: 'sim' });
     league.apply(race);
@@ -298,4 +300,20 @@ test('Letzte Änderung zählt ein Turnier als Ganzes', () => {
   const league = build([makeRace(0, ids, { tournamentId: 't' }), makeRace(1, ids, { tournamentId: 't' })]);
   const p = league.player('standard', ids[0]);
   assert.ok(Math.abs(p.last - (p.mmr - 2000)) < 1e-9);
+});
+
+test('Simulierte Turniere gehen klar aus, ohne jemanden zu bevorzugen', () => {
+  const rng = seededRng(5), prefs = Object.fromEntries(ids.map(id => [id, assignPreferences(pool, rng)]));
+  const T = 300, sum = [0, 0, 0], total = Object.fromEntries(ids.map(id => [id, 0]));
+  for (let t = 0; t < T; t++) {
+    const drivers = ids.map(id => ({ id, mmr: 2000, trend: 0, prefs: prefs[id], day: dayForm(rng) }));
+    const pts = Object.fromEntries(ids.map(id => [id, 0])), wins = { ...pts };
+    for (let r = 0; r < 12; r++) simulateRace({ drivers, trackId: pool[(t * 12 + r) % 96], pool, scale: 1000, cfg: DEFAULT_SETTINGS.sim }, rng).forEach((d, i) => { pts[d.id] += POINTS[i]; wins[d.id] += i === 0; total[d.id] += POINTS[i] / T; });
+    const p = Object.values(pts).sort((a, b) => b - a);
+    [p[0], p[11], Math.max(...Object.values(wins))].forEach((v, i) => { sum[i] += v / T; });
+  }
+  assert.ok(sum[0] > 145 && sum[0] < 172, `Sieger ${sum[0]}`);
+  assert.ok(sum[1] < 35, `Letzter ${sum[1]}`);
+  assert.ok(sum[2] > 5.5 && sum[2] < 9.5, `Siege ${sum[2]}`);
+  for (const id of ids) assert.ok(Math.abs(total[id] - POINTS.reduce((a, b) => a + b)) < 14, `${id} ${total[id]}`);
 });

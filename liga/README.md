@@ -62,6 +62,6 @@ muss dafür `db`, `user` und `downloads` deklarieren.
 
 ## Simulation
 
-Leistung = MMR-Abstand zum Feld + Form + Streckenkenntnis + Vorliebe + Zufall. Alle COMs haben gleich viele Lieblings-
+Leistung = MMR-Abstand zum Feld + Form + Streckenkenntnis + Vorliebe + Tagesform (gilt ein Turnier lang) + Zufall. Alle COMs haben gleich viele Lieblings-
 und ungeliebte Strecken, die Vorlieben sind über den Streckenpool zentriert und die unterschiedliche Streuung ist
 symmetrisch. Ein Test prüft, dass dadurch niemand einen Startvorteil hat. Weniger Glücks-Items bedeuten weniger Zufall.

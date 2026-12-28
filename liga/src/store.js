@@ -7,7 +7,7 @@ import { modeOps } from './core/migrate.js';
 import { modsError, RANDOM, rollMods, rollTeams, SPEEDS, speedOf, teamsError, teamsFit } from './core/mods.js';
 import { League, raceError } from './core/league.js';
 import { assignPreferences, comVote, drawVote, FAVORITES, openPool } from './core/voting.js';
-import { itemLuck, simulateRace } from './core/simulate.js';
+import { dayForm, itemLuck, simulateRace } from './core/simulate.js';
 import { dealer, secureRng, shuffle } from './core/random.js';
 
 const rng = secureRng();
@@ -395,8 +395,11 @@ export async function simulate({ modeId, coms, size, count, unit, tracks, mods }
   const ops = [];
   let seq = nextSeq();
   let no = S.tournaments.reduce((n, t) => Math.max(n, t.no), 0);
+  const FORM_RACES = 12; // so viele Einzelrennen lang hält eine Tagesform
+  let day = new Map();
   try {
     for (let u = 0; u < count; u++) {
+      if (unit === 'tournament' || u % FORM_RACES === 0) day = new Map(coms.map(id => [id, dayForm(rng)]));
       const now = Date.now();
       const field = deal();
       const s = seasonAt(now, counts, ops);
@@ -417,7 +420,7 @@ export async function simulate({ modeId, coms, size, count, unit, tracks, mods }
         const { trackId } = votes[drawn];
         const drivers = field.map(id => {
           const { rating } = S.league.board(modeId).players.get(id);
-          return { id, mmr: rating.mmr, trend: rating.trend, prefs: player(id).prefs, book: S.league.trackBook.get(`${modeId}|${id}|${trackId}`) };
+          return { id, day: day.get(id), mmr: rating.mmr, trend: rating.trend, prefs: player(id).prefs, book: S.league.trackBook.get(`${modeId}|${id}|${trackId}`) };
         });
         const order = simulateRace({ drivers, trackId, pool: tracks, scale, luck: luck * speedOf(m.speed).noise, cfg: S.settings.sim }, rng).map(d => d.id);
         const r = { id: uid(), seq: seq++, ts: now, modeId, seasonId: s?.id ?? null, tournamentId: t.id, trackId, source: 'sim', batch, votes, drawn, results: table(order, m.points), speed: m.speed, teams };
@@ -435,6 +438,12 @@ export async function simulate({ modeId, coms, size, count, unit, tracks, mods }
   }
   await closeDueSeason();
   return batch;
+}
+
+/** Nimmt eine Simulation samt ihren Turnieren vollständig zurück. */
+export async function deleteSimulation(batch) {
+  await save([...S.tournaments.filter(t => t.batch === batch).map(t => ['tournaments', 'delete', t.id]), ...S.races.filter(r => r.batch === batch).map(r => ['races', 'delete', r.id])]);
+  await load();
 }
 
 // ---------- Einstellungen ----------

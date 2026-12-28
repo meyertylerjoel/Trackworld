@@ -29,7 +29,7 @@ const setup = key => {
   if (U.setup[key]?.modeId !== m.id) {
     const last = S.tournaments.filter(t => t.source === (key === 'sim' ? 'sim' : 'manual')).at(-1);
     const mods = U.setup[key]?.mods ?? { team: last?.mods?.team ?? RANDOM };
-    U.setup[key] = { modeId: m.id, coms: comIds(), size: m.participants, races: m.races, count: 12, unit: 'race', tracks: null, mods };
+    U.setup[key] = { modeId: m.id, coms: comIds(), size: m.participants, races: m.races, count: 1, unit: 'tournament', tracks: null, mods };
   }
   return U.setup[key];
 };
@@ -374,14 +374,14 @@ function simPage() {
   const pool = poolOf(m), tracks = s.tracks ?? pool;
   const total = s.count * (s.unit === 'tournament' ? m.races : 1);
   const drivers = Math.min(s.size, s.coms.length);
-  return `<section class="panel setup"><div class="seg" role="group" aria-label="Art der Simulation"><button aria-pressed="${s.unit === 'race'}" data-act="sim-unit" data-id="race">Einzelrennen</button><button aria-pressed="${s.unit === 'tournament'}" data-act="sim-unit" data-id="tournament">Ganze Turniere</button></div>
+  return `<section class="panel setup"><div class="seg" role="group" aria-label="Art der Simulation"><button aria-pressed="${s.unit === 'tournament'}" data-act="sim-unit" data-id="tournament">Ganze Turniere</button><button aria-pressed="${s.unit === 'race'}" data-act="sim-unit" data-id="race">Einzelrennen</button></div>
     <h3>Anzahl</h3><div class="chips">${COUNTS.map(n => `<button class="chip" aria-pressed="${s.count === n}" data-act="sim-count" data-n="${n}">${n}</button>`).join('')}<label class="own-count"><span>Eigene</span><input type="number" min="1" max="5000" value="${s.count}" data-change="sim-custom"></label></div>
     ${modPicker('sim', drivers)}
-    <h3>Fahrer</h3><p class="muted">${s.coms.length > s.size ? `Aus ${s.coms.length} COMs treten je ${s.unit === 'tournament' ? 'Turnier' : 'Rennen'} ${s.size} an, zufällig gelost und gleich oft.` : `Es fahren immer dieselben ${s.coms.length} COMs.`}</p>
+    <h3>Fahrer</h3><p class="muted">${s.coms.length > s.size ? `Aus ${s.coms.length} COMs treten je ${s.unit === 'tournament' ? 'Turnier' : 'Rennen'} ${s.size} an, zufällig gelost und gleich oft.${s.unit === 'race' ? ' Für eine gemeinsame Wertung mit festem Feld nimm „Ganze Turniere“.' : ''}` : `Es fahren immer dieselben ${s.coms.length} COMs.`}</p>
     ${fold('sim', 'Fahrer und Strecken anpassen', `<div class="row"><label class="field"><span>Fahrer pro Rennen</span><input type="number" min="2" max="12" value="${s.size}" data-change="sim-size"></label><div class="field"><span>Strecken</span><button class="btn" data-act="sim-tracks">${tracks.length === pool.length ? `Alle ${pool.length} Strecken` : `${tracks.length} von ${pool.length} Strecken`}</button></div></div>${comPicker('sim', s.coms, comIds().length)}`)}
     <button class="btn primary big" data-act="simulate"${s.coms.length > 1 ? '' : ' disabled'}>${num(total)} Rennen simulieren</button><a class="link" href="#/verlauf/simulationen">Bisherige Simulationen ansehen</a></section>`;
 }
-act('sim-unit', el => { const s = setup('sim'); s.unit = el.dataset.id; if (s.unit === 'tournament' && s.count === 12) s.count = 1; render(); });
+act('sim-unit', el => { const s = setup('sim'); s.unit = el.dataset.id; if (s.unit === 'tournament' && s.count === 12) s.count = 1; if (s.unit === 'race' && s.count === 1) s.count = 12; render(); });
 act('sim-count', el => { setup('sim').count = Number(el.dataset.n); render(); });
 act('sim-custom', el => { setup('sim').count = Math.floor(Number(el.value)); render(); });
 act('sim-size', el => { setup('sim').size = Math.floor(Number(el.value)); render(); });
@@ -427,11 +427,18 @@ export function simulationPage(batch) {
   const rows = standingsOf(races, S.league.history);
   const tours = S.tournaments.filter(t => t.batch === batch);
   const limit = U.limit;
-  return `${head(`${num(races.length)} Rennen simuliert`, '<button class="btn primary" data-act="sim-again">Weitere Simulation</button>', `${esc(mode(races[0].modeId).name)}, ${dateTime(races[0].ts)} ${sourceTag('sim')}`)}
+  return `${head(`${num(races.length)} Rennen simuliert`, `<button class="btn primary" data-act="sim-again">Weitere Simulation</button><button class="btn" data-act="del-sim" data-id="${batch}">Zurücksetzen</button>`, `${esc(mode(races[0].modeId).name)}, ${dateTime(races[0].ts)} ${sourceTag('sim')}`)}
     ${podium(rows)}<section class="panel"><h2>Gesamtwertung nach Punkten</h2>${finalTable(rows)}</section>
     ${tours.length ? `<section class="panel"><h2>${tours.length === 1 ? 'Turnier' : `${tours.length} Turniere`}</h2>${tournamentList(tours.slice(0, 50))}${tours.length > 50 ? '<p class="muted">Die übrigen stehen im Turnierarchiv.</p>' : ''}</section>` : ''}
     <section class="panel"><h2>Rennen</h2>${races.slice(0, limit).map((r, i) => `<details class="race-detail"${races.length === 1 ? ' open' : ''}><summary><span class="race-no">${i + 1}</span><span>${trackName(r.trackId, false)}<small> ${modText(r)}</small></span><span class="race-win">${who(r.results[0].p, { size: 24, link: false })}</span></summary>${r.teams ? teamTable(teamResult(r)) : ''}${resultTable(r)}<a class="link" href="#/rennen/${r.id}">Rennen mit Abstimmung öffnen</a></details>`).join('')}${races.length > limit ? '<button class="btn" data-act="more">Mehr Rennen zeigen</button>' : ''}</section>`;
 }
+act('del-sim', async el => {
+  const n = S.races.filter(r => r.batch === el.dataset.id).length;
+  if (!(await confirmDialog('Simulation zurücksetzen?', `${n === 1 ? 'Das simulierte Rennen verschwindet' : `Alle ${num(n)} simulierten Rennen verschwinden`} und die MMR wird ohne sie neu berechnet.`, 'Zurücksetzen'))) return;
+  await store.deleteSimulation(el.dataset.id);
+  toast('Simulation zurückgesetzt, MMR neu berechnet.');
+  go('#/spielen');
+});
 act('sim-again', () => { U.tab.play = 'simulation'; go('#/spielen'); });
 
 export const tournamentList = list => `<ul class="race-list">${list.map(t => {

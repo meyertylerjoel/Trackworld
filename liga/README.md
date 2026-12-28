@@ -1,6 +1,6 @@
 # Kart-Liga
 
-Turnier- und Ranglisten-App für Mario Kart 8 Deluxe: ich gegen alle 51 Figuren als COM-Fahrer, bis zu zwölf pro Rennen, mit Streckenabstimmung,
+Turnier- und Ranglisten-App für Mario Kart 8 Deluxe: ich als Yoshi gegen die 49 übrigen Figuren als COM-Fahrer, bis zu zwölf pro Rennen, mit Streckenabstimmung,
 eigener MMR je Spielmodus, COM-Simulation, Saisons und Statistiken.
 
 `../liga.html` ist die fertige App in einer Datei. Sie läuft offline und speichert alles in der IndexedDB des Browsers.
@@ -16,7 +16,7 @@ npm run build   # erzeugt ../liga.html
 
 | Ordner | Aufgabe |
 |---|---|
-| `src/data` | Strecken, Items, Figuren, Standardwerte. Weitere Spiele kommen als Eintrag in `GAMES` dazu. |
+| `src/data` | Strecken, Items, Figuren, Lieblingsstrecken (`themes.js`), Standardwerte. Weitere Spiele kommen als Eintrag in `GAMES` dazu. |
 | `src/core/mmr.js` | MMR-Berechnung, kennt keine Simulation |
 | `src/core/simulate.js` | Renn-Simulation, liefert nur eine Zielreihenfolge |
 | `src/core/voting.js` | Stimmen der COMs und Auslosung |

@@ -59,7 +59,7 @@ const characters = [
   ['Inkling-Mädchen', '#ff7a1a', '#2b2f33', 'IM'], ['Inkling-Junge', '#2d6bff', '#2b2f33', 'IJ'], ['Link', '#3c8d5a', '#e6cf7a', 'Li'],
   ['Bewohner', '#d9553f', '#7a4a2a', 'Bw'], ['Bewohnerin', '#e58aa0', '#7a4a2a', 'Bn'], ['Melinda', '#f0cf57', '#3f9f6a', 'Me'],
   ['Birdo', '#f36fb0', '#e23b30', 'Bi'], ['Kamek', '#3f6fd0', '#ffffff', 'Ka'], ['Mutant-Tyranha', '#d8382f', '#57b34a', 'MT'], ['Wiggler', '#f0b429', '#e2622a', 'Wi'],
-  ['Diddy Kong', '#a9683a', '#e0342c', 'DD'], ['Funky Kong', '#9a5f34', '#4fa8e0', 'FK'], ['Pauline', '#c4203c', '#4a2430', 'Pa'], ['Peachette', '#f7b7d6', '#d8302a', 'Pt'], ['Mii', '#46b3e6', '#ffffff', 'Mi'],
+  ['Diddy Kong', '#a9683a', '#e0342c', 'DD'], ['Funky Kong', '#9a5f34', '#4fa8e0', 'FK'], ['Pauline', '#c4203c', '#4a2430', 'Pa'], ['Peachette', '#f7b7d6', '#d8302a', 'Pt'],
 ].map(([name, color, accent, short]) => ({ name, color, accent, short }));
 
 export const GAMES = { mk8dx: { id: 'mk8dx', name: 'Mario Kart 8 Deluxe', cups, tracks, items, characters } };

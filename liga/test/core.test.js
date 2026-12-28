@@ -5,6 +5,8 @@ import { DEFAULT_MODES, DEFAULT_SETTINGS, ME, MMR_RULES, POINTS, RANKS } from '.
 import { newRating, rateRace } from '../src/core/mmr.js';
 import { moveRank, rankSteps, stepIndex } from '../src/core/ranks.js';
 import { League, raceError } from '../src/core/league.js';
+import { THEMES } from '../src/data/themes.js';
+import { MY_CHARACTER } from '../src/data/defaults.js';
 import { assignPreferences, comVote, drawVote, openPool, tally } from '../src/core/voting.js';
 import { itemLuck, simulateRace } from '../src/core/simulate.js';
 import { dealer, gauss, seededRng } from '../src/core/random.js';
@@ -38,11 +40,11 @@ function simulate(count, seed, prefs = null) {
   return { league, races, prefs };
 }
 
-test('Streckenpool: 24 Cups, 96 Strecken, 51 Figuren mit eigenem Profilbild', () => {
+test('Streckenpool: 24 Cups, 96 Strecken, 50 Figuren mit eigenem Profilbild', () => {
   assert.equal(game.cups.length, 24);
   assert.equal(new Set(pool).size, 96);
   assert.equal(new Set(game.tracks.map(t => t.full)).size, 96);
-  for (const key of ['name', 'short', 'color']) assert.equal(new Set(game.characters.map(c => c[key])).size, 51, key);
+  for (const key of ['name', 'short', 'color']) assert.equal(new Set(game.characters.map(c => c[key])).size, 50, key);
 });
 
 test('MMR: Nullsumme, Sieger verliert nie, starke Gegner bringen mehr', () => {
@@ -194,10 +196,10 @@ test('Leistung: 10.000 Rennen neu berechnen', () => {
   assert.ok(ms < 3000, `${ms} ms`);
 });
 
-test('Felder: 12 aus 51, jeder gleich oft, niemand doppelt', () => {
+test('Felder: 12 aus 50, jeder gleich oft, niemand doppelt', () => {
   const all = game.characters.map(c => c.name);
   const deal = dealer(all, 12, seededRng(5)), count = {};
-  for (let i = 0; i < 510; i++) {
+  for (let i = 0; i < 500; i++) {
     const field = deal();
     assert.equal(new Set(field).size, 12);
     field.forEach(id => { count[id] = (count[id] ?? 0) + 1; });
@@ -205,4 +207,13 @@ test('Felder: 12 aus 51, jeder gleich oft, niemand doppelt', () => {
   const n = all.map(id => count[id]);
   assert.ok(Math.max(...n) - Math.min(...n) <= 1);
   assert.deepEqual(dealer(['a', 'b'], 12, seededRng(1))(), ['a', 'b']);
+});
+
+test('Lieblingsstrecken: jeder COM hat sechs echte, verschiedene Strecken', () => {
+  const full = new Set(game.tracks.map(t => t.full));
+  assert.deepEqual(Object.keys(THEMES).sort(), game.characters.map(c => c.name).filter(n => n !== MY_CHARACTER).sort());
+  for (const [name, list] of Object.entries(THEMES)) {
+    assert.equal(new Set(list).size, 6, name);
+    for (const t of list) assert.ok(full.has(t), `${name}: ${t}`);
+  }
 });

@@ -10,7 +10,7 @@ const readable = hex => { const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slic
 
 /** Profilbild: Hauptfarbe der Figur, Ring in der Zweitfarbe und ein Kürzel. */
 export function avatar(p, size = 32) {
-  const c = p.com && character(p.name);
+  const c = character(p.name);
   const [color, accent] = c ? [c.color, c.accent] : p.colors ?? [p.helmet?.base ?? '#8d99a3', p.helmet?.stripe ?? '#ffffff'];
   const short = c ? c.short : p.name.slice(0, 2);
   return `<svg class="avatar" width="${size}" height="${size}" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="20" fill="${esc(accent)}"/><circle cx="20" cy="20" r="16.5" fill="${esc(color)}"/><text x="20" y="26" text-anchor="middle" fill="${readable(color)}">${esc(short)}</text></svg>`;

@@ -4,9 +4,9 @@ import { shuffle, weighted } from './random.js';
 export const FAVORITES = 6;
 export const DISLIKES = 6;
 
-/** Jeder COM bekommt gleich viele Vorlieben und Abneigungen, nur auf anderen Strecken. */
-export function assignPreferences(trackIds, rng) {
-  const mixed = shuffle(trackIds, rng);
+/** Jeder COM bekommt gleich viele Vorlieben und Abneigungen. Ohne Vorgabe werden die Lieblingsstrecken gelost. */
+export function assignPreferences(trackIds, rng, favorites = []) {
+  const mixed = [...favorites, ...shuffle(trackIds.filter(id => !favorites.includes(id)), rng)];
   return {
     favorites: mixed.slice(0, FAVORITES),
     dislikes: mixed.slice(FAVORITES, FAVORITES + DISLIKES),

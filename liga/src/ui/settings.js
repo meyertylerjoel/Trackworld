@@ -1,13 +1,13 @@
 import * as store from '../store.js';
-import { S, mode, player } from '../store.js';
-import { DEFAULT_SETTINGS, ME } from '../data/defaults.js';
+import { S, mode } from '../store.js';
+import { DEFAULT_SETTINGS } from '../data/defaults.js';
 import { gameOf, GAMES } from '../data/games.js';
 import { $$, act, confirmDialog, download, esc, num, toast } from './dom.js';
 import { U, go, render } from './state.js';
 import { badge, empty, head, avatar, option, tabs } from './parts.js';
 import { rulesHtml, trackPicker } from './play.js';
 
-const TABS = [['modi', 'Spielmodi'], ['mmr', 'MMR'], ['raenge', 'Ränge'], ['punkte', 'Punkte'], ['simulation', 'Abstimmung & Simulation'], ['fahrer', 'Mein Profil'], ['daten', 'Daten']];
+const TABS = [['modi', 'Spielmodi'], ['mmr', 'MMR'], ['raenge', 'Ränge'], ['punkte', 'Punkte'], ['simulation', 'Abstimmung & Simulation'], ['daten', 'Daten']];
 const MMR_FIELDS = [
   ['start', 'Startwert', 'Alle Fahrer beginnen hier.'], ['scale', 'Skala', 'MMR-Abstand, bei dem der Stärkere zehnmal so oft vorn liegt. Größer spreizt die Rangliste.'],
   ['kNew', 'Gewicht zu Beginn', 'Höchste Änderung im ersten Rennen.'], ['rdNew', 'Unsicherheit zu Beginn', 'Sinkt mit jedem Rennen.'], ['rdMin', 'Kleinste Unsicherheit', 'Je kleiner, desto träger wird die MMR erfahrener Fahrer.'],
@@ -20,7 +20,7 @@ const readMmr = f => Object.fromEntries(MMR_FIELDS.map(([k]) => [k, Number(f.ele
 
 export function settingsPage() {
   const tab = U.tab.settings ?? 'modi';
-  const body = { modi: modes, mmr: mmrTab, raenge: ranksTab, punkte: pointsTab, simulation: simTab, fahrer: driversTab, daten: dataTab }[tab]();
+  const body = { modi: modes, mmr: mmrTab, raenge: ranksTab, punkte: pointsTab, simulation: simTab, daten: dataTab }[tab]();
   return `${head('Einstellungen')}${tabs('settings', TABS, tab)}${body}`;
 }
 
@@ -115,8 +115,6 @@ act('sim-save', async f => {
   toast('Gespeichert.');
   render();
 });
-
-const driversTab = () => `<section class="panel"><h2>Mein Profil</h2><div class="split"><span class="who">${avatar(player(ME), 56)}<span class="who-name">${esc(player(ME).name)}</span></span><button class="btn" data-act="edit-me">Profil bearbeiten</button></div><p class="muted">Die ${store.comIds().length} COMs sind fest. Ihre Lieblingsstrecken änderst du im jeweiligen Profil.</p><a class="link" href="#/coms">Zu den COMs</a></section>`;
 
 const dataTab = () => `<section class="panel"><h2>Sicherung</h2><p>Alle Daten liegen in diesem Browser auf diesem Gerät: ${num(S.races.length)} Rennen, ${num(S.tournaments.length)} Turniere. Sichere sie regelmäßig und nutze die Datei, um auf ein anderes Gerät umzuziehen.</p><div class="actions"><button class="btn primary" data-act="backup">Sicherung herunterladen</button><label class="btn">Sicherung einspielen<input type="file" accept="application/json,.json" data-change="restore" hidden></label></div></section>
 <section class="panel"><h2>Liga zurücksetzen</h2><p>Löscht alle Rennen, Turniere, Saisons und Einstellungen. Die COMs bekommen neue Lieblingsstrecken.</p><button class="btn danger" data-act="reset">Alles löschen und neu beginnen</button></section>`;

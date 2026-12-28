@@ -1,6 +1,7 @@
 import { GAMES } from './games.js';
 
 export const ME = 'ich';
+export const MY_CHARACTER = 'Yoshi'; // meine Figur; sie fährt deshalb nicht als COM mit
 export const POINTS = [15, 12, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1];
 
 export const MMR_RULES = {

@@ -1,7 +1,8 @@
 // Anwendungszustand und alle Aktionen, die Daten ändern. Die Oberfläche ruft nur diese Funktionen auf.
 import * as db from './db.js';
 import { GAMES, gameOf, poolOf } from './data/games.js';
-import { DEFAULT_MODES, DEFAULT_SETTINGS, ME } from './data/defaults.js';
+import { DEFAULT_MODES, DEFAULT_SETTINGS, ME, MY_CHARACTER } from './data/defaults.js';
+import { THEMES } from './data/themes.js';
 import { League, raceError } from './core/league.js';
 import { assignPreferences, comVote, drawVote, FAVORITES, openPool } from './core/voting.js';
 import { itemLuck, simulateRace } from './core/simulate.js';
@@ -20,7 +21,9 @@ export const mode = id => byId(S.modes, id);
 export const tournament = id => byId(S.tournaments, id);
 export const season = id => byId(S.seasons, id);
 export const race = id => byId(S.races, id);
-export const comIds = () => S.players.filter(p => p.id !== ME).map(p => p.id);
+export const comIds = () => S.players.filter(p => p.id !== ME && !p.former).map(p => p.id);
+/** Alle, die aktuell mitfahren: ich und die COMs, ohne ausgeschiedene */
+export const activeIds = () => [ME, ...comIds()];
 export const playerIds = () => S.players.map(p => p.id);
 export const activeModes = () => S.modes.filter(m => !m.archived);
 export const racesOf = tournamentId => S.races.filter(r => r.tournamentId === tournamentId);
@@ -31,7 +34,7 @@ export class UserError extends Error {}
 const fail = msg => { throw new UserError(msg); };
 
 function rebuild() {
-  S.league = League.build({ playerIds: playerIds(), modes: S.modes, seasons: S.seasons, settings: S.settings, races: S.races });
+  S.league = League.build({ playerIds: playerIds(), ranked: activeIds(), modes: S.modes, seasons: S.seasons, settings: S.settings, races: S.races });
 }
 
 const deepDefaults = (base, value) => {
@@ -42,8 +45,8 @@ const deepDefaults = (base, value) => {
 
 async function load() {
   let d = await db.readAll();
-  const missing = missingPlayers(d.players);
-  if (missing.length) { await db.commit(missing); d = await db.readAll(); }
+  const ops = rosterOps(d);
+  if (ops.length) { await db.commit(ops); d = await db.readAll(); }
   S.players = d.players.sort((a, b) => a.order - b.order);
   S.modes = d.modes.sort((a, b) => a.order - b.order);
   S.seasons = d.seasons.sort((a, b) => a.no - b.no);
@@ -53,20 +56,41 @@ async function load() {
   rebuild();
 }
 
-/** Ergänzt fehlende Fahrer; gilt für den ersten Start ebenso wie für ältere Ligen und Sicherungen. */
-function missingPlayers(existing) {
-  const game = GAMES.mk8dx;
-  const trackIds = game.tracks.map(t => t.id);
-  const names = new Set(existing.filter(p => p.id !== ME).map(p => p.name));
-  const ids = new Set(existing.map(p => p.id));
-  const ops = ids.has(ME) ? [] : [['players', 'put', { id: ME, order: 0, name: 'Ich', colors: ['#ffc83d', '#14232d'] }]];
-  let order = existing.reduce((n, p) => Math.max(n, p.order), 0);
-  for (const c of game.characters) {
-    if (names.has(c.name)) continue;
+/**
+ * Bringt die Fahrer auf den aktuellen Stand; gilt für den ersten Start ebenso wie für ältere Ligen und Sicherungen.
+ * COMs, die es nicht mehr gibt, bleiben als `former` erhalten, wenn sie Rennen gefahren sind: Die Historie bleibt so gültig.
+ */
+function rosterOps({ players, tournaments, races }) {
+  const { characters, tracks } = GAMES.mk8dx;
+  const trackIds = tracks.map(t => t.id);
+  const themed = name => assignPreferences(trackIds, rng, THEMES[name].map(n => tracks.find(t => t.full === n).id));
+  const roster = characters.filter(c => c.name !== MY_CHARACTER);
+  const current = players.filter(p => p.id !== ME && !p.former);
+  const ids = new Set(players.map(p => p.id));
+  const ops = [];
+
+  const me = players.find(p => p.id === ME);
+  if (me?.name !== MY_CHARACTER) ops.push(['players', 'put', { id: ME, order: 0, name: MY_CHARACTER }]);
+
+  const gone = current.filter(p => !roster.some(c => c.name === p.name));
+  if (gone.length) {
+    const used = new Set([...races.flatMap(r => r.results.map(x => x.p)), ...tournaments.flatMap(t => t.participants)]);
+    for (const p of gone) ops.push(used.has(p.id) ? ['players', 'put', { ...p, former: true, name: `${p.name} (COM)` }] : ['players', 'delete', p.id]);
+  }
+
+  let order = players.reduce((n, p) => Math.max(n, p.order), 0);
+  for (const c of roster) {
+    const p = current.find(x => x.name === c.name);
+    if (p?.themed) continue;
+    if (p) { // einmalig: geloste Lieblingsstrecken durch passende ersetzen, Charakterwerte behalten
+      const { favorites, dislikes } = themed(c.name);
+      ops.push(['players', 'put', { ...p, themed: true, prefs: { ...p.prefs, favorites, dislikes } }]);
+      continue;
+    }
     let id = c.name.toLowerCase().replace(/[^a-zäöüß]+/g, '-').replace(/-$/, '');
     while (ids.has(id)) id += '-2';
     ids.add(id);
-    ops.push(['players', 'put', { id, name: c.name, com: true, order: ++order, prefs: assignPreferences(trackIds, rng) }]);
+    ops.push(['players', 'put', { id, name: c.name, com: true, themed: true, order: ++order, prefs: themed(c.name) }]);
   }
   return ops;
 }
@@ -74,7 +98,7 @@ function missingPlayers(existing) {
 function seedOps() {
   return [
     ['meta', 'put', structuredClone(DEFAULT_SETTINGS)],
-    ...missingPlayers([]),
+    ...rosterOps({ players: [], tournaments: [], races: [] }),
     ...DEFAULT_MODES.map(m => ['modes', 'put', structuredClone(m)]),
   ];
 }

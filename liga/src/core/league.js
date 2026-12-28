@@ -4,8 +4,9 @@ import { newRating, rateRace, resetRating, uncertainty } from './mmr.js';
 import { moveRank, rankSteps, stepIndex } from './ranks.js';
 
 export class League {
-  constructor({ playerIds, modes, seasons, settings }) {
+  constructor({ playerIds, ranked = playerIds, modes, seasons, settings }) {
     this.playerIds = playerIds;
+    this.ranked = ranked; // ohne ausgeschiedene Fahrer
     this.settings = settings;
     this.modes = new Map(modes.map(m => [m.id, m]));
     this.seasons = new Map(seasons.map(s => [s.id, s]));
@@ -104,7 +105,7 @@ export class League {
     return { id, mmr, games, last, step: this.steps[rank], peak: games ? peak : mmr, peakStep: this.steps[games ? peakRank : rank], rd: null };
   }
 
-  standings(modeId, ids = this.playerIds) {
+  standings(modeId, ids = this.ranked) {
     return ids.map(id => (modeId ? this.player(modeId, id) : this.overall(id)))
       .sort((a, b) => (b.games > 0) - (a.games > 0) || b.mmr - a.mmr); // wer noch nicht gefahren ist, steht hinten
   }

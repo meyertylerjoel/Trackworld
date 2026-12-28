@@ -26,21 +26,22 @@ const setup = key => {
   const m = selectedMode();
   U.setup ??= {};
   if (U.setup[key]?.modeId !== m.id) {
-    const coms = key === 'sim' ? comIds() : (lastOpponents() ?? comIds()).slice(0, m.participants - 1);
+    const coms = key === 'sim' ? comIds() : (lastOpponents()?.filter(p => comIds().includes(p)) ?? comIds()).slice(0, m.participants - 1);
     U.setup[key] = { modeId: m.id, coms, size: m.participants, races: m.races, count: 12, unit: 'race', tracks: null };
   }
   return U.setup[key];
 };
 const comChips = sel => comIds().map(id => `<button type="button" class="chip" aria-pressed="${sel.includes(id)}" data-act="toggle-com" data-id="${id}">${avatar(player(id), 28)}${esc(nameOf(id))}</button>`).join('');
 /** key: 'play' (höchstens max Gegner), 'sim' (beliebig viele) oder 'swap' (Dialog im laufenden Turnier) */
-const comPicker = (key, sel, max) => `<fieldset class="com-picker" data-key="${key}"><legend>${key === 'sim' ? 'Wer fährt mit?' : 'Deine Gegner'} <small>${sel.length} von ${max}</small></legend><div class="picker-tools">${key === 'sim' ? '' : `<button type="button" class="link" data-act="random-coms">${max} zufällige</button>`}${key !== 'sim' || sel.length ? '<button type="button" class="link" data-act="no-coms">Alle abwählen</button>' : ''}${key === 'sim' ? '<button type="button" class="link" data-act="all-coms">Alle auswählen</button>' : ''}</div><div class="chips">${comChips(sel)}</div></fieldset>`;
+const comPicker = (key, sel, max) => `<fieldset class="com-picker" data-key="${key}"><legend>${key === 'sim' ? 'Wer fährt mit?' : 'Deine Gegner'} <small>${sel.length} von ${max}</small></legend><div class="picker-tools"><button type="button" class="link" data-act="random-coms">${key === 'sim' ? randomCount() : max} zufällige</button>${key !== 'sim' || sel.length ? '<button type="button" class="link" data-act="no-coms">Alle abwählen</button>' : ''}${key === 'sim' ? '<button type="button" class="link" data-act="all-coms">Alle auswählen</button>' : ''}</div><div class="chips">${comChips(sel)}</div></fieldset>`;
+const randomCount = () => Math.max(2, Math.min(12, setup('sim').size || 12));
 const maxOpponents = m => m.participants - 1;
 
 const picked = el => {
   const { key } = el.closest('.com-picker').dataset;
   return key === 'swap'
     ? { get: () => U.swap.coms, set: v => { U.swap.coms = v; drawSwap(); }, max: 11 }
-    : { get: () => setup(key).coms, set: v => { setup(key).coms = v; render(); }, max: key === 'sim' ? comIds().length : maxOpponents(selectedMode()) };
+    : { get: () => setup(key).coms, set: v => { setup(key).coms = v; render(); }, random: key === 'sim' ? randomCount() : null, max: key === 'sim' ? comIds().length : maxOpponents(selectedMode()) };
 };
 act('toggle-com', el => {
   const p = picked(el), sel = p.get(), { id } = el.dataset;
@@ -49,7 +50,7 @@ act('toggle-com', el => {
 });
 act('no-coms', el => picked(el).set([]));
 act('all-coms', el => picked(el).set(comIds()));
-act('random-coms', el => { const p = picked(el), hit = new Set(shuffle(comIds(), Math.random).slice(0, p.max)); p.set(comIds().filter(id => hit.has(id))); });
+act('random-coms', el => { const p = picked(el), hit = new Set(shuffle(comIds(), Math.random).slice(0, p.random ?? p.max)); p.set(comIds().filter(id => hit.has(id))); });
 
 export function playPage() {
   const tab = U.tab.play ?? 'turnier';
@@ -78,7 +79,7 @@ act('start', async () => {
 // ---------- Gegner im laufenden Turnier ändern ----------
 act('swap', el => {
   const t = tournament(el.dataset.id);
-  U.swap = { id: t.id, coms: t.participants.slice(1) };
+  U.swap = { id: t.id, coms: t.participants.filter(p => comIds().includes(p)) };
   dialog('<h2>Gegner ändern</h2><p>Wähle die Figuren, die du im Spiel siehst. Die Änderung gilt ab dem nächsten Ergebnis, gefahrene Rennen bleiben unverändert.</p><div class="swap"></div><div class="actions"><button class="btn primary" data-act="swap-save"></button><button class="btn" data-act="close">Abbrechen</button></div>', 'large');
   drawSwap();
 });

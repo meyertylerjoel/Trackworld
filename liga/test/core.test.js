@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { GAMES } from '../src/data/games.js';
-import { DEFAULT_MODES, DEFAULT_SETTINGS, ME, MMR_RULES, POINTS, RANKS } from '../src/data/defaults.js';
+import { currentRanks, DEFAULT_MODES, DEFAULT_SETTINGS, ME, MMR_RULES, POINTS, RANKS } from '../src/data/defaults.js';
 import { newRating, rateRace } from '../src/core/mmr.js';
 import { rankSteps, stepIndex } from '../src/core/ranks.js';
 import { League, raceError } from '../src/core/league.js';
@@ -83,12 +83,12 @@ test('MMR: Echte, verrauschte Leistungsunterschiede pendeln sich nicht ein', () 
 
 test('Ränge: Grenzen lückenlos, Auf- und Abstieg sofort', () => {
   const steps = rankSteps(RANKS);
-  assert.equal(steps.length, 31);
+  assert.equal(steps.length, 19);
   for (let i = 1; i < steps.length; i++) assert.ok(steps[i].lo > steps[i - 1].lo);
   assert.ok(steps.slice(1).every(s => s.lo % 5 === 0));
-  assert.deepEqual([1900, 1985, 2065].map(m => steps[stepIndex(m, steps)].label), ['Gold I', 'Gold II', 'Gold III']);
+  assert.deepEqual([1850, 1950, 2050].map(m => steps[stepIndex(m, steps)].label), ['Gold I', 'Gold II', 'Gold III']);
   assert.equal(steps[stepIndex(2000, steps)].name, 'Gold');
-  assert.deepEqual([1899, 1899.6, 1900].map(m => steps[stepIndex(m, steps)].label), ['Silber III', 'Gold I', 'Gold I']);
+  assert.deepEqual([1849, 1849.6, 1850].map(m => steps[stepIndex(m, steps)].label), ['Silber III', 'Gold I', 'Gold I']);
   assert.equal(stepIndex(-50, steps), 0);
 });
 
@@ -276,4 +276,11 @@ test('Übernahme: Geschwindigkeiten bekommen eigene Modi, kein Rennen geht verlo
 test('Abstieg: Der Rang folgt nach jedem Rennen der MMR, auch mit altem Puffer im Spielstand', () => {
   const league = build([ids, [...ids].reverse(), ids, [...ids].reverse()].map((o, i) => makeRace(i, o)), { settings: { ...DEFAULT_SETTINGS, demotionBuffer: 500 } });
   for (const entry of league.history.values()) for (const h of entry.values()) assert.equal(h.rankAfter, stepIndex(h.after, league.steps));
+});
+
+test('Ränge: Die alte Voreinstellung wird ersetzt, eigene Ränge bleiben', () => {
+  const old = [['Eisen', 0], ['Bronze', 1400], ['Silber', 1650], ['Gold', 1900], ['Platin', 2150], ['Saphir', 2400], ['Rubin', 2700], ['Diamant', 3000], ['Meister', 3400], ['Großmeister', 3800], ['Legende', 4300]].map(([name, min]) => ({ name, min }));
+  assert.deepEqual(currentRanks(old), RANKS);
+  const own = old.slice(0, 9);
+  assert.equal(currentRanks(own), own);
 });

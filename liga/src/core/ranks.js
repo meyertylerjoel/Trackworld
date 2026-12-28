@@ -18,7 +18,7 @@ export function rankSteps(tiers) {
   return steps;
 }
 
-/** Verglichen wird die angezeigte, gerundete MMR: Wer 1.900 sieht, hat auch den Rang ab 1.900. */
+/** Verglichen wird die angezeigte, gerundete MMR: Wer 1.850 sieht, hat auch den Rang ab 1.850. */
 export function stepIndex(value, steps) {
   const mmr = Math.round(value);
   let i = steps.length - 1;

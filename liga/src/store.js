@@ -1,7 +1,7 @@
 // Anwendungszustand und alle Aktionen, die Daten ändern. Die Oberfläche ruft nur diese Funktionen auf.
 import * as db from './db.js';
 import { GAMES, gameOf, poolOf } from './data/games.js';
-import { DEFAULT_MODES, DEFAULT_SETTINGS, ME, MY_CHARACTER } from './data/defaults.js';
+import { currentRanks, DEFAULT_MODES, DEFAULT_SETTINGS, ME, MY_CHARACTER } from './data/defaults.js';
 import { THEMES } from './data/themes.js';
 import { modeOps } from './core/migrate.js';
 import { modsError, RANDOM, rollMods, rollTeams, SPEEDS, speedOf, teamsError, teamsFit } from './core/mods.js';
@@ -57,6 +57,7 @@ async function load() {
   S.tournaments = d.tournaments.sort((a, b) => a.createdAt - b.createdAt);
   S.races = d.races.sort((a, b) => a.seq - b.seq);
   S.settings = deepDefaults(DEFAULT_SETTINGS, d.meta.find(m => m.id === 'settings'));
+  S.settings.ranks = currentRanks(S.settings.ranks);
   rebuild();
 }
 

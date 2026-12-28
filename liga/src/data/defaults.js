@@ -16,10 +16,12 @@ export const MMR_RULES = {
 };
 
 export const RANKS = [
-  ['Eisen', 0, '#7d8790'], ['Bronze', 1400, '#c07a45'], ['Silber', 1650, '#b9c6d0'], ['Gold', 1900, '#e9b93c'],
-  ['Platin', 2150, '#6fd0c5'], ['Saphir', 2400, '#4d8df0'], ['Rubin', 2700, '#e2476b'], ['Diamant', 3000, '#9fe3ff'],
-  ['Meister', 3400, '#b98cf5'], ['Großmeister', 3800, '#ff8a4c'], ['Legende', 4300, '#fff0b8'],
+  ['Bronze', 0, '#c07a45'], ['Silber', 1550, '#b9c6d0'], ['Gold', 1850, '#e9b93c'], ['Platin', 2150, '#6fd0c5'],
+  ['Diamant', 2450, '#4d8df0'], ['Meister', 2750, '#b98cf5'], ['Legende', 3200, '#ff8a4c'],
 ].map(([name, min, color]) => ({ name, min, color }));
+// Frühere Voreinstellung mit elf Rängen; in gespeicherten Einstellungen wird sie durch die heutige ersetzt.
+const OLD_RANKS = 'Eisen 0,Bronze 1400,Silber 1650,Gold 1900,Platin 2150,Saphir 2400,Rubin 2700,Diamant 3000,Meister 3400,Großmeister 3800,Legende 4300';
+export const currentRanks = ranks => (ranks.map(r => `${r.name} ${r.min}`).join() === OLD_RANKS ? structuredClone(RANKS) : ranks);
 
 export const DEFAULT_SETTINGS = {
   id: 'settings',

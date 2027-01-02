@@ -17,6 +17,7 @@ Ein 3D-Arcade-Rennspiel im Browser (Three.js), komplett auf Deutsch.
 - `play.html` – das Spiel (eine einzige Datei, läuft offline)
 - `datenschutz.html` – welche Daten gespeichert werden und wie man sie löscht
 - `img/` – Screenshots
+- `liga.html` – Kart-Liga, eine eigenständige Turnier- und Ranglisten-App für Mario Kart 8 Deluxe (Quellcode und Doku in `liga/`)
 
 ## Sicherheit
 Das Spiel hat keinen Server, keine Konten und keine Zahlungen. Spielstände liegen nur im Browser. Zugangsdaten gehören nicht in dieses Repository.
